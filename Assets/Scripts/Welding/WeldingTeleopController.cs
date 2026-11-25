@@ -127,6 +127,9 @@ namespace FrankaVR.Welding
         public Vector3 PhysicalTarget => _physicalSmooth;
         public bool AssistanceAvailable => TrainingAssistance && _course != null &&
             _course.Mode == CourseModeV5.Training && _course.Phase == CoursePhaseV5.Running;
+        // ACERCAR (B) tambien en examen: llevar la torcha al inicio es preparacion, no lo que se evalua.
+        // Sin esto el carril conservaba el desvio inicial y la nota quedaba en 0.
+        public bool ApproachAvailable => _course != null && _course.Phase == CoursePhaseV5.Running;
         float DesiredArcGap => Machine != null && Machine.Current != null
             ? Mathf.Clamp(Machine.Current.ArcLenIdealMm * 0.001f, 0.0025f, 0.006f) : AssistedArcGap;
 
@@ -413,7 +416,7 @@ namespace FrankaVR.Welding
                     }
                 }
             }
-            if (Approaching && (!AssistanceAvailable || rate.sqrMagnitude > 0f || cmd.SparkHeld))
+            if (Approaching && (!ApproachAvailable || rate.sqrMagnitude > 0f || cmd.SparkHeld))
             {
                 _approachStage = -1;
                 _physicalTarget = actual;
@@ -731,7 +734,7 @@ namespace FrankaVR.Welding
 
         public bool BeginAssistedApproach()
         {
-            if (!AssistanceAvailable || Torch == null || Torch.SparkRequested || Torch.Stuck ||
+            if (!ApproachAvailable || Torch == null || Torch.SparkRequested || Torch.Stuck ||
                 !NearestSeam(Torch.ArcOriginPosition, out _approachPoint, out Vector3 normal, out Vector3 tangent)) return false;
             // Lejos de la junta: ir al comienzo de la costura, donde arranca la trayectoria.
             if (Vector3.Distance(_approachPoint, Torch.ArcOriginPosition) > 0.03f)
@@ -753,7 +756,7 @@ namespace FrankaVR.Welding
             AssistMessage = "";
             _approachTime = 0f;
             _approachStage = 0;
-            UsedTrainingAssistance = true;
+            if (AssistanceAvailable) UsedTrainingAssistance = true;
             return true;
         }
 

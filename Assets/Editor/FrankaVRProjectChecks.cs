@@ -950,7 +950,10 @@ public static class FrankaVRProjectChecks
         Require(!teleop.MotionBlocked && !teleop.Retracting, "La recuperacion queda bloqueada");
         Capture("09_retirada_taller");
         course.FinishExercise(); course.StartExam();
-        Require(!teleop.BeginAssistedApproach(), "La asistencia se activa en examen");
+        // En examen ACERCAR funciona, pero no cuenta como ayuda ni activa el centrado de practica.
+        Require(!teleop.AssistanceAvailable && teleop.BeginAssistedApproach() && !teleop.UsedTrainingAssistance,
+            "ACERCAR en examen no arranca o activa la asistencia");
+        teleop.StopPlayback(); course.FinishExercise();
         teleop.SetPrecisionSolver(false);
     }
 

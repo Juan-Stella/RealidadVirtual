@@ -271,7 +271,7 @@ namespace FrankaVR.V6
             {
                 if (!teaching) SetText(_help, "El robot repite tu trayectoria con arco · C: abortar", Width * 0.90f, 0.045f);
                 else if (_teleop != null && _teleop.SeamLocked) SetText(_help, "GRABANDO · " + _teleop.SeamHelp, Width * 0.90f, 0.045f);
-                else SetText(_help, (Course.Mode == CourseModeV5.Training ? "B: ir al inicio · V: ángulo · " : "") +
+                else SetText(_help, "B: ir al inicio · " + (Course.Mode == CourseModeV5.Training ? "V: ángulo · " : "") +
                     "Espacio: grabar · Z: deshacer · R: borrar · Enter: ejecutar · F1: controles", Width * 0.90f, 0.045f);
             }
             else

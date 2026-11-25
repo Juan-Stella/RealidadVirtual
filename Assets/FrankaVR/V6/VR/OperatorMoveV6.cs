@@ -15,8 +15,8 @@ namespace FrankaVR.V6
 
         public Camera PlayerCamera;
         public ViewpointManager Viewpoints;
-        [Tooltip("Hasta donde se puede ir, medido desde la base del robot (m).")]
-        public float MaxRadius = 3.5f;
+        [Tooltip("Hasta donde se puede ir, medido desde la base del robot (m). 0 = toda la planta.")]
+        public float MaxRadius = 0f;
         [Tooltip("Distancia minima a la base del robot (m).")]
         public float MinRadius = 0.8f;
         public float WalkSpeed = 1.0f;
@@ -99,7 +99,7 @@ namespace FrankaVR.V6
                 : PlayerCamera.ScreenPointToRay(Input.mousePosition);
             if (ray.direction.y > -0.05f) return false; // hay que mirar hacia el piso
             float t = (_floorY - ray.origin.y) / ray.direction.y;
-            if (t <= 0f || t > 8f) return false;
+            if (t <= 0f || t > 30f) return false;
             point = ray.origin + ray.direction * t;
             // Algo en el medio (mesa, robot, cerco) tapa el piso: no se puede ir.
             if (Physics.Raycast(ray, out RaycastHit hit, t - 0.05f, ~(1 << 5), QueryTriggerInteraction.Ignore)) return false;
@@ -110,7 +110,7 @@ namespace FrankaVR.V6
         {
             if (_robotBase == null) return true;
             Vector3 d = p - _robotBase.position; d.y = 0f;
-            return d.magnitude >= MinRadius && d.magnitude <= MaxRadius;
+            return d.magnitude >= MinRadius && (MaxRadius <= 0f || d.magnitude <= MaxRadius);
         }
 
         bool Jump()
