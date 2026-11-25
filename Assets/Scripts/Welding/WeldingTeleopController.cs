@@ -130,6 +130,9 @@ namespace FrankaVR.Welding
         // ACERCAR (B) tambien en examen: llevar la torcha al inicio es preparacion, no lo que se evalua.
         // Sin esto el carril conservaba el desvio inicial y la nota quedaba en 0.
         public bool ApproachAvailable => _course != null && _course.Phase == CoursePhaseV5.Running;
+        // Centrado suave y altura de arco tambien en examen: sin esto unos mm de desvio daban nota 0.
+        // En examen sigue sin guia visible, sin colores y sin contar como ayuda.
+        public bool CenteringAvailable => TrainingAssistance && ApproachAvailable;
         float DesiredArcGap => Machine != null && Machine.Current != null
             ? Mathf.Clamp(Machine.Current.ArcLenIdealMm * 0.001f, 0.0025f, 0.006f) : AssistedArcGap;
 
@@ -458,7 +461,7 @@ namespace FrankaVR.Welding
                 _physicalTarget = actual + Vector3.ClampMagnitude(_physicalTarget - actual, MaximumManualLead);
                 _physicalTarget = SeamLocked ? SeamStep(_physicalTarget, dt) : _physicalTarget + rate * dt;
             }
-            if (AssistanceAvailable && !playing && !Approaching && !Retracting && cmd.SparkHeld && !Torch.Stuck &&
+            if (CenteringAvailable && !playing && !Approaching && !Retracting && cmd.SparkHeld && !Torch.Stuck &&
                 NearestSeam(_physicalTarget, out Vector3 point, out Vector3 normal, out Vector3 tangent))
             {
                 Vector3 hand = -Torch.PointingDir;
@@ -483,7 +486,7 @@ namespace FrankaVR.Welding
                         float error = Torch.ArcLenMm * 0.001f - DesiredArcGap;
                         _physicalTarget += Torch.PointingDir * Mathf.Clamp(error * 4f * dt, -0.01f * dt, 0.01f * dt);
                     }
-                    UsedTrainingAssistance = true;
+                    if (AssistanceAvailable) UsedTrainingAssistance = true;
                 }
             }
             // Con la punta quieta (solo reorientar) no tocar el objetivo: el giro mueve la punta real un instante
