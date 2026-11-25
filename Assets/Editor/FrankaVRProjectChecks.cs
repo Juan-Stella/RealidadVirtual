@@ -56,9 +56,19 @@ public static class FrankaVRProjectChecks
         EditorApplication.EnterPlaymode();
     }
 
+    const string SeamExamKey = "FrankaVR.SeamExam";
+
+    [MenuItem("FrankaVR/Verificacion/Ensenar y ejecutar M1 (examen)")]
+    public static void RunSeamExamBatch()
+    {
+        RunSeamBatch();
+        UnityEditor.SessionState.SetBool(SeamExamKey, true);
+    }
+
     [MenuItem("FrankaVR/Verificacion/Ensenar y ejecutar M1")]
     public static void RunSeamBatch()
     {
+        UnityEditor.SessionState.SetBool(SeamExamKey, false);
         EditorSceneManager.OpenScene("Assets/Main.unity", OpenSceneMode.Single);
         UnityEditor.SessionState.SetBool(ControlKey, false);
         UnityEditor.SessionState.SetBool(SceneryKey, false);
@@ -729,7 +739,8 @@ public static class FrankaVRProjectChecks
     static IEnumerator AuditFullSeam(CourseTrainingManagerV5 course, WeldingTaskManager task,
         WeldingTeleopController teleop, WeldingTorch torch)
     {
-        course.BackToMenu(); course.SelectExercise(0); course.StartTraining();
+        course.BackToMenu(); course.SelectExercise(0);
+        if (UnityEditor.SessionState.GetBool(SeamExamKey, false)) course.StartExam(); else course.StartTraining();
         for (int i = 0; i < 3; i++) yield return null;
         Physics.SyncTransforms();
         WeldPathRecorder recorder = course.Recorder;
