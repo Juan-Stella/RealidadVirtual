@@ -20,6 +20,7 @@
 /_VerificacionMejoras/
 /Verificacion/*.log
 /Verificacion/**/*.log
+/Verificacion/logcat*.txt
 /Verificacion/Capturas/
 /Verificacion/Resultados_prueba/
 
