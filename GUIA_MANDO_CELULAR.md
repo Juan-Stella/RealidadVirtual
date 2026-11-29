@@ -73,7 +73,13 @@ Las acciones (ACERCAR, OK, etc.) se mandan como un pulso de unos 180 ms y al men
 - Si la app no recibe nada durante **0,35 s** (`HandControllerInput.TimeoutSec`), suelta el gatillo y la palanca y vuelve al teclado. Pasa si se cae el Wi-Fi, si se bloquea el celular B o si se cambia de pestaña. Además, la página suelta todo al pasar a segundo plano.
 - **Un solo celular manda a la vez.** Si otro celular intenta mandar mientras el primero sigue activo, el servidor lo rechaza durante 2 s (`OwnerTimeoutSec`) y la página muestra "Rechazado: otro celular tiene el mando".
 - Cada envío espera como máximo 1,5 s: con Wi-Fi inestable, un pedido colgado no frena a los siguientes. Si pasan 2 s sin respuesta, la página muestra "Sin respuesta de la app · revisá el Wi-Fi" y se recupera sola, sin recargar.
-- El teclado sigue funcionando siempre (entrada híbrida). El mando ESP32 por UDP también: si los dos mandan a la vez, se mezclan. No usar los dos a la vez.
+- El teclado sigue funcionando siempre (entrada híbrida): su movimiento se suma al del mando y Espacio se suma al gatillo.
+- **Un solo mando físico a la vez (ESP32 o celular).** `HandControllerInput` registra la fuente (`Source`): mientras una manda, la otra se ignora hasta 1 s después de que la activa deje de mandar (`SourceHoldSec`). Al celular rechazado la página le muestra "Rechazado: el mando ESP32 tiene el control". Al cambiar de fuente los flancos arrancan de cero, así un pulso no se repite.
+- El servidor valida la línea completa (17 campos, indicadores 0/1, números finitos) **antes** de darle el mando a un celular: un paquete basura no bloquea a otro.
+- Líneas con más de 0,5 s de antigüedad se descartan, y al pausar o reanudar la app (bloqueo del celular A, otra app) se vacían las colas del servidor HTTP y del receptor UDP: no se repiten gatillos ni pulsos viejos (un OK viejo podía ejecutar).
+- Si se corta la señal, además de soltar gatillo y palanca, se descartan las acciones que no se llegaron a usar.
+- Conexiones: máximo 8, cada una se cierra tras 15 s sin pedidos (antes 120 s; los navegadores abren conexiones de más). Al desactivar el componente o cerrar la app se cierran también las conexiones abiertas.
+- La página no manda nada en segundo plano (pestaña oculta, pantalla bloqueada) y suelta todo en `blur`, `visibilitychange` y `pagehide`.
 
 ## 6. Estado (no exagerar)
 
@@ -83,6 +89,7 @@ Las acciones (ACERCAR, OK, etc.) se mandan como un pulso de unos 180 ms y al men
 | Compilación | **Comprobada** el 26/11 con el compilador de Unity 6000.5.10f1 (Roslyn de `Editor/Data/DotNetSdk`) contra las DLL del motor: runtime + Editor, 0 errores. **No** es una compilación dentro del Editor. |
 | Servidor + página de punta a punta | **Probado** fuera de Unity: el `.cs` real con stubs mínimos de UnityEngine y la página abierta en Chromium headless. Palanca, gatillo, los 6 pulsos, ALTURA, BORRAR corto (no borra) y largo (borra): llegaron las líneas CTL correctas, a ~22 por segundo. Se ve bien en horizontal y en vertical. |
 | Verificación *Mando Wi-Fi (UDP)* con la parte HTTP | **Escrita, no ejecutada.** Unity en modo batch dio "No valid Unity Editor license found" (hay que iniciar sesión en el Hub). Correrla desde el menú *FrankaVR › Verificacion › Mando Wi-Fi (UDP)*. |
+| Revisión 28/11 (arbitraje ESP32/celular, validación, colas, conexiones, IP en Android) | **Probado en el Editor**: *Mando Wi-Fi (UDP)* PASS, incluye CTL incompleto rechazado y celular rechazado con el ESP32 activo. La dirección en Android se pide a Android (ConnectivityManager / interfaz del punto de acceso): compila en el build Android, **no probada en un celular**. |
 | Celular A real (build Android/Cardboard) + celular B real | **Pendiente.** No probado en dispositivos. |
 
 ## 7. Problemas comunes
@@ -93,6 +100,8 @@ Las acciones (ACERCAR, OK, etc.) se mandan como un pulso de unos 180 ms y al men
 | El HUD muestra `http://IP-DEL-CELULAR:8080` | La app no encontró su IPv4. Buscarla en Ajustes → Wi-Fi → red actual del celular A. |
 | "Conectado" pero el robot no se mueve | Mirar si arriba dice `Entrada: Mando`. Si dice `Guante BLE`, hay paquetes IMU del guante, que tienen prioridad. Revisar también que la práctica esté iniciada (OK sobre el botón del menú). |
 | Se corta a ratos | Wi-Fi débil o ahorro de energía del celular B. Mantener la pantalla encendida (subir el tiempo de bloqueo). |
+| "Rechazado: el mando ESP32 tiene el control" | El ESP32 está prendido y mandando. Apagarlo, o esperar 1 s sin que mande. |
+| Con el mando ESP32 | El ESP32 arma su propia red (`FrankaVR-Mando`). Para usar los dos, el celular B también se conecta a esa red; igual manda uno solo a la vez. |
 | Puerto 8080 ocupado (Editor) | Otro programa en la PC usa el 8080. Cambiar `Port` en el componente `PhoneControllerServer` (en Play) o en el código. |
 
 ## 8. Para quien siga (reglas)

@@ -206,7 +206,8 @@ function pintarConexion() {
                            : "Conectado" + (M.estado ? " · " + M.estado : "");
 }
 
-setInterval(() => { if (Date.now() - M.ultimoEnvio >= PERIODO_MS) enviar(); pintarConexion(); }, 20);
+// En segundo plano no se manda nada: la app suelta el mando a los 0,35 s y otro celular puede tomarlo.
+setInterval(() => { if (!document.hidden && Date.now() - M.ultimoEnvio >= PERIODO_MS) enviar(); pintarConexion(); }, 20);
 
 // ---------- Palanca analógica ----------
 const pad = $("pad"), perilla = $("perilla");
@@ -292,6 +293,7 @@ function soltarTodo() {
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden) soltarTodo(); });
 window.addEventListener("blur", soltarTodo);
+window.addEventListener("pagehide", soltarTodo);
 
 // ---------- Pantalla completa y ayuda ----------
 $("b-pantalla").addEventListener("click", async () => {

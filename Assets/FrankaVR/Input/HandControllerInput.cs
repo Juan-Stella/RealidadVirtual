@@ -25,6 +25,8 @@ namespace FrankaVR.Teleop
         [Tooltip("La IMU del mando orienta la torcha. Apagar si el mando no tiene IMU o molesta.")]
         public bool UseImu = true;
         [Range(0f, 30f)] public float OrientationResponse = 12f;
+        [Tooltip("Un solo mando a la vez (ESP32 o celular): el otro se ignora hasta que el activo calle este tiempo.")]
+        public float SourceHoldSec = 1f;
 
         [Header("Estado (solo lectura)")]
         public bool Connected;
@@ -32,6 +34,9 @@ namespace FrankaVR.Teleop
         public bool Trigger, HeightMode, ImuValid;
         public float PacketAgeSec = 999f;
         public int Packets;
+        [Tooltip("Fuente que tiene el mando: ESP32 (UDP) o Celular (HTTP).")]
+        public string Source = "";
+        public int RejectedPackets;
 
         float _lastPacket = -999f;
         bool _pApproach, _pRetreat, _pOk, _pUndo, _pClear, _pCalibrate, _pView;
@@ -43,9 +48,26 @@ namespace FrankaVR.Teleop
 
         public bool Fresh => Packets > 0 && Time.unscaledTime - _lastPacket <= Mathf.Max(0.05f, TimeoutSec);
 
+        /// Otra fuente tiene el mando: sus paquetes se ignoran (sin mezclar palanca, gatillo ni flancos).
+        public bool BusyFor(string source) =>
+            Source.Length > 0 && source != Source && Time.unscaledTime - _lastPacket <= Mathf.Max(TimeoutSec, SourceHoldSec);
+
         public void OnPacket(float jx, float jy, bool trigger, bool approach, bool retreat, bool ok, bool undo,
+                             bool clear, bool height, bool calibrate, bool view, bool imuValid, Quaternion imu) =>
+            OnPacket("", jx, jy, trigger, approach, retreat, ok, undo, clear, height, calibrate, view, imuValid, imu);
+
+        public bool OnPacket(string source, float jx, float jy, bool trigger, bool approach, bool retreat, bool ok, bool undo,
                              bool clear, bool height, bool calibrate, bool view, bool imuValid, Quaternion imu)
         {
+            source = source ?? "";
+            if (BusyFor(source)) { RejectedPackets++; return false; }
+            if (source != Source)
+            {
+                // Cambio de fuente: los flancos arrancan de cero (un pulso viejo no se repite).
+                Source = source;
+                _pApproach = _pRetreat = _pOk = _pUndo = _pClear = _pCalibrate = _pView = false;
+                _calibrated = false;
+            }
             _lastPacket = Time.unscaledTime;
             Packets++;
             Stick = new Vector2(Mathf.Clamp(jx, -1f, 1f), Mathf.Clamp(jy, -1f, 1f));
@@ -63,13 +85,19 @@ namespace FrankaVR.Teleop
             if (calibrate && !_pCalibrate) { _calibrateRequest = true; CardboardRecenterProxy.TryRecenter(); }
             _pApproach = approach; _pRetreat = retreat; _pOk = ok; _pUndo = undo;
             _pClear = clear; _pCalibrate = calibrate; _pView = view;
+            return true;
         }
 
         void Update()
         {
             PacketAgeSec = Packets > 0 ? Time.unscaledTime - _lastPacket : 999f;
             Connected = Fresh;
-            if (!Connected) { Stick = Vector2.zero; Trigger = HeightMode = false; }
+            if (!Connected && (Trigger || HeightMode || Stick != Vector2.zero || _approach || _retreat || _ok || _undo || _clear || _view))
+            {
+                // Corte de señal: soltar todo y descartar acciones que no se llegaron a usar.
+                Stick = Vector2.zero; Trigger = HeightMode = false;
+                _approach = _retreat = _ok = _undo = _clear = _view = _calibrateRequest = false;
+            }
             if (Consume(ref _view))
             {
                 ViewpointManager views = FindAnyObjectByType<ViewpointManager>();

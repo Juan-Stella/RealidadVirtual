@@ -248,7 +248,8 @@ public static class FrankaVRProjectChecks
     {
         // El indexador de busqueda del Editor falla al arrancar en batchmode cuando el
         // proyecto no tiene indice (clon nuevo): no es codigo del proyecto.
-        if (trace != null && trace.Contains("UnityEditor.Search.")) return;
+        // Solo si la traza no pasa por codigo del proyecto (Assets/): no ocultar errores propios.
+        if (trace != null && trace.Contains("UnityEditor.Search.") && !trace.Contains("Assets/") && !trace.Contains("Assets\\")) return;
         if (type == LogType.Exception || type == LogType.Error || type == LogType.Assert)
             Complete(false, message + "\n" + trace);
     }
@@ -672,6 +673,22 @@ public static class FrankaVRProjectChecks
         Require(page.StartsWith("HTTP/1.1 200") && page.Contains("FrankaVR · Mando"), "GET / no devuelve la pagina del mando celular");
         string bad = HttpRequest(phone.Port, "POST", "/mando", "HOLA");
         Require(bad.Contains("\"ok\":false"), "El servidor acepta un paquete invalido");
+        string truncated = HttpRequest(phone.Port, "POST", "/mando", "CTL,1.00,0.00,1");
+        Require(truncated.Contains("\"ok\":false"), "El servidor acepta un CTL incompleto");
+        // Un solo mando a la vez: con el ESP32 activo, el celular queda rechazado y no mezcla ordenes.
+        var esp = new System.Net.Sockets.UdpClient();
+        try
+        {
+            string espPacket = Ctl(0f, 0f, "0,0,0,0,0,0,0,0,0", false, Quaternion.identity);
+            for (IEnumerator e = StreamFor(esp, new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, udp.ListenPort), () => espPacket, 0.4f); e.MoveNext();) yield return null;
+            string busy = HttpRequest(phone.Port, "POST", "/mando", Ctl(1f, 0f, "1,0,0,0,0,0,0,0,0", false, Quaternion.identity).Trim());
+            for (int i = 0; i < 3; i++) yield return null;
+            Require(busy.Contains("\"ok\":false") && busy.Contains("ESP32") && hand.Source == "ESP32" && !hand.Trigger,
+                "El celular se mezcla con el ESP32 activo: " + busy + " fuente=" + hand.Source);
+        }
+        finally { esp.Close(); }
+        until = Time.unscaledTime + 1.3f;
+        while (Time.unscaledTime < until) yield return null;
         int before = phone.Packets;
         Vector3 start = torch.ArcOriginPosition;
         string phonePacket = Ctl(1f, 0f, "0,0,0,0,0,0,0,0,0", false, Quaternion.identity).Trim();

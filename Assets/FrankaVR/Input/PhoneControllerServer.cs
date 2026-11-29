@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace FrankaVR.Teleop
@@ -39,12 +41,19 @@ namespace FrankaVR.Teleop
 
         const int MaxConnections = 8;
         const int MaxBody = 512;
+        const string SourceName = "Celular";
+        [Tooltip("Lineas mas viejas que esto se descartan (app pausada o cuadro largo): no repetir pulsos viejos.")]
+        public float MaxLineAgeSec = 0.5f;
+        public int DroppedStale;
 
         TcpListener _listener;
         Thread _acceptThread;
         volatile bool _run;
         int _connections;
-        readonly ConcurrentQueue<string> _queue = new ConcurrentQueue<string>();
+        readonly ConcurrentQueue<KeyValuePair<long, string>> _queue = new ConcurrentQueue<KeyValuePair<long, string>>();
+        readonly ConcurrentDictionary<TcpClient, byte> _clients = new ConcurrentDictionary<TcpClient, byte>();
+        volatile bool _espBusy;
+        HandControllerInput _hand;
         byte[] _page = Encoding.UTF8.GetBytes("<h1>FrankaVR</h1><p>Falta Resources/MandoCelular.html</p>");
         readonly object _ownerLock = new object();
         string _owner = "";
@@ -61,6 +70,16 @@ namespace FrankaVR.Teleop
         }
 
         void OnDisable() => Close();
+        void OnDestroy() => Close();
+        void OnApplicationQuit() => Close();
+
+        // Android: al pausar la app (bloqueo, otra app) no se procesan paquetes; al volver
+        // se descarta lo encolado para no repetir gatillo ni pulsos viejos.
+        void OnApplicationPause(bool paused)
+        {
+            while (_queue.TryDequeue(out _)) { }
+            if (!paused && Listening) RefreshUrl();
+        }
 
         void Open()
         {
@@ -95,18 +114,26 @@ namespace FrankaVR.Teleop
             try { _listener?.Stop(); } catch (Exception) { }
             _listener = null;
             _acceptThread = null;
+            // Cerrar tambien las conexiones abiertas: liberan sus hilos y el puerto queda libre.
+            foreach (TcpClient c in _clients.Keys) { try { c.Close(); } catch (Exception) { } }
+            _clients.Clear();
+            while (_queue.TryDequeue(out _)) { }
         }
 
         void Update()
         {
             if (Bridge == null) Bridge = GetComponent<GlovePacketBridge>();
             if (Bridge == null) Bridge = FindAnyObjectByType<GlovePacketBridge>();
+            if (_hand == null) _hand = Bridge != null && Bridge.Controller != null ? Bridge.Controller : FindAnyObjectByType<HandControllerInput>();
             while (_queue.Count > 32) _queue.TryDequeue(out _);
-            while (_queue.TryDequeue(out string line))
+            long oldest = DateTime.UtcNow.Ticks - (long)(MaxLineAgeSec * TimeSpan.TicksPerSecond);
+            while (_queue.TryDequeue(out KeyValuePair<long, string> item))
             {
+                if (item.Key < oldest) { DroppedStale++; continue; }
                 Packets++;
-                if (Bridge != null) Bridge.OnBleMessage(line);
+                if (Bridge != null) Bridge.OnControllerMessage(item.Value, SourceName);
             }
+            _espBusy = _hand != null && _hand.BusyFor(SourceName);
             ClientAddress = _client;
             // La IP puede cambiar (otra red, hotspot): se vuelve a calcular cada 3 s.
             if (Listening && Time.unscaledTime >= _nextUrlCheck) { _nextUrlCheck = Time.unscaledTime + 3f; RefreshUrl(); }
@@ -128,6 +155,11 @@ namespace FrankaVR.Teleop
 
         static string LocalAddress()
         {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // Android 11+ restringe NetworkInterface de .NET: se pregunta a Android.
+            string android = AndroidAddress();
+            if (!string.IsNullOrEmpty(android)) return android;
+#endif
             // Truco UDP: Connect no manda nada, solo elige la interfaz de salida.
             try
             {
@@ -159,6 +191,82 @@ namespace FrankaVR.Teleop
             return "IP-DEL-CELULAR";
         }
 
+#if UNITY_ANDROID && !UNITY_EDITOR
+        // 1) Red Wi-Fi a la que esta conectado el celular (caso normal: el otro celular comparte la zona Wi-Fi).
+        // 2) Si este celular es el que comparte la zona Wi-Fi: la interfaz del punto de acceso (ap*/swlan*/wlan*).
+        static string AndroidAddress()
+        {
+            try
+            {
+                using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var cm = activity.Call<AndroidJavaObject>("getSystemService", "connectivity"))
+                {
+                    AndroidJavaObject[] networks = cm.Call<AndroidJavaObject[]>("getAllNetworks");
+                    foreach (AndroidJavaObject network in networks)
+                    {
+                        using (network)
+                        using (var caps = cm.Call<AndroidJavaObject>("getNetworkCapabilities", network))
+                        {
+                            if (caps == null || !caps.Call<bool>("hasTransport", 1)) continue; // TRANSPORT_WIFI
+                            using (var props = cm.Call<AndroidJavaObject>("getLinkProperties", network))
+                            {
+                                if (props == null) continue;
+                                using (var list = props.Call<AndroidJavaObject>("getLinkAddresses"))
+                                {
+                                    int n = list.Call<int>("size");
+                                    for (int i = 0; i < n; i++)
+                                        using (var link = list.Call<AndroidJavaObject>("get", i))
+                                        using (var address = link.Call<AndroidJavaObject>("getAddress"))
+                                        {
+                                            string host = address.Call<string>("getHostAddress");
+                                            if (IsPrivateIPv4(host)) return host;
+                                        }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception) { }
+            try
+            {
+                using (var nic = new AndroidJavaClass("java.net.NetworkInterface"))
+                using (var collections = new AndroidJavaClass("java.util.Collections"))
+                using (var all = collections.CallStatic<AndroidJavaObject>("list", nic.CallStatic<AndroidJavaObject>("getNetworkInterfaces")))
+                {
+                    int n = all.Call<int>("size");
+                    for (int i = 0; i < n; i++)
+                        using (var ni = all.Call<AndroidJavaObject>("get", i))
+                        {
+                            string name = ni.Call<string>("getName") ?? "";
+                            if (!(name.StartsWith("ap") || name.StartsWith("swlan") || name.StartsWith("wlan") || name.StartsWith("softap"))) continue;
+                            if (!ni.Call<bool>("isUp")) continue;
+                            using (var addresses = collections.CallStatic<AndroidJavaObject>("list", ni.Call<AndroidJavaObject>("getInetAddresses")))
+                            {
+                                int m = addresses.Call<int>("size");
+                                for (int j = 0; j < m; j++)
+                                    using (var address = addresses.Call<AndroidJavaObject>("get", j))
+                                    {
+                                        string host = address.Call<string>("getHostAddress");
+                                        if (IsPrivateIPv4(host)) return host;
+                                    }
+                            }
+                        }
+                }
+            }
+            catch (Exception) { }
+            return "";
+        }
+
+        static bool IsPrivateIPv4(string host)
+        {
+            if (!IPAddress.TryParse(host ?? "", out IPAddress a) || a.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(a)) return false;
+            byte[] b = a.GetAddressBytes();
+            return b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] < 32) || (b[0] == 192 && b[1] == 168);
+        }
+#endif
+
         void AcceptLoop(TcpListener listener)
         {
             while (_run && listener == _listener)
@@ -182,13 +290,15 @@ namespace FrankaVR.Teleop
 
         void Serve(TcpClient client)
         {
+            _clients[client] = 0;
             try
             {
                 client.NoDelay = true;
                 string ip = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "?";
                 NetworkStream net = client.GetStream();
-                // Navegadores abren conexiones por adelantado y tardan en usarlas: 2 minutos de espera.
-                net.ReadTimeout = 120000;
+                // Conexion inactiva 15 s se cierra: los navegadores abren conexiones de mas y
+                // con 2 minutos agotaban las 8 permitidas. El mando activo manda cada 40 ms.
+                net.ReadTimeout = 15000;
                 net.WriteTimeout = 3000;
                 var input = new BufferedStream(net, 2048);
                 while (_run)
@@ -243,6 +353,7 @@ namespace FrankaVR.Teleop
             finally
             {
                 try { client.Close(); } catch (Exception) { }
+                _clients.TryRemove(client, out _);
                 Interlocked.Decrement(ref _connections);
             }
         }
@@ -250,8 +361,11 @@ namespace FrankaVR.Teleop
         string HandlePacket(string ip, string body)
         {
             string line = body.Trim();
-            if (!line.StartsWith("CTL,", StringComparison.Ordinal) || line.Length > 200 || line.IndexOf('\n') >= 0)
+            // Se valida completo antes de tomar el mando: un paquete basura no bloquea a otro celular.
+            if (line.Length > 200 || !ValidCtl(line))
                 return StatusJson(false, "paquete invalido");
+            if (_espBusy)
+                return StatusJson(false, "el mando ESP32 tiene el control");
             lock (_ownerLock)
             {
                 DateTime now = DateTime.UtcNow;
@@ -261,8 +375,23 @@ namespace FrankaVR.Teleop
                 _ownerSeen = now;
             }
             _client = ip;
-            _queue.Enqueue(line);
+            _queue.Enqueue(new KeyValuePair<long, string>(DateTime.UtcNow.Ticks, line));
             return StatusJson(true, "");
+        }
+
+        /// CTL,jx,jy + 10 indicadores 0/1 + qw,qx,qy,qz (17 campos, igual que el firmware).
+        public static bool ValidCtl(string line)
+        {
+            if (line == null || !line.StartsWith("CTL,", StringComparison.Ordinal)) return false;
+            string[] p = line.Split(',');
+            if (p.Length != 17) return false;
+            for (int i = 1; i < p.Length; i++)
+            {
+                if (i >= 3 && i <= 12) { if (p[i] != "0" && p[i] != "1") return false; continue; }
+                if (!float.TryParse(p[i], NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ||
+                    float.IsNaN(v) || float.IsInfinity(v) || Math.Abs(v) > 2f) return false;
+            }
+            return true;
         }
 
         string StatusJson(bool ok, string reason)

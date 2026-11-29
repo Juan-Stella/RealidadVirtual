@@ -142,6 +142,9 @@ namespace FrankaVR.Teleop
         }
 #endif
 
+        // App pausada (bloqueo, otra app): al volver no aplicar de golpe lineas viejas con pulsos.
+        void OnApplicationPause(bool paused) { while (_queue.TryDequeue(out _)) { } }
+
         void Update()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR

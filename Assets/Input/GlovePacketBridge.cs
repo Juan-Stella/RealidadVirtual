@@ -40,7 +40,11 @@ namespace FrankaVR.Teleop
             if (GetComponent<PhoneControllerServer>() == null) gameObject.AddComponent<PhoneControllerServer>();
         }
 
-        public void OnBleMessage(string message)
+        /// Paquetes del mando ESP32 (UDP) o del guante BLE.
+        public void OnBleMessage(string message) => OnControllerMessage(message, "ESP32");
+
+        /// source identifica el mando (ESP32 o Celular): HandControllerInput no mezcla dos a la vez.
+        public void OnControllerMessage(string message, string source)
         {
             if (string.IsNullOrWhiteSpace(message)) return;
             if (LogPackets) Debug.Log("[BLE] " + message);
@@ -53,7 +57,7 @@ namespace FrankaVR.Teleop
                 string kind = p[0].Trim().ToUpperInvariant();
                 if (kind == "IMU") ParseImu(p);
                 else if (kind == "BTN") ParseButtons(p);
-                else if (kind == "CTL") ParseController(p);
+                else if (kind == "CTL") ParseController(p, source);
             }
             catch (Exception ex)
             {
@@ -109,12 +113,12 @@ namespace FrankaVR.Teleop
             _prevCalibrate = calibrate;
         }
 
-        void ParseController(string[] p)
+        void ParseController(string[] p, string source)
         {
             if (Controller == null) return;
             if (p.Length != 17) throw new FormatException("CTL requiere 16 campos");
             Quaternion q = new Quaternion(F(p[14]), F(p[15]), F(p[16]), F(p[13]));
-            Controller.OnPacket(F(p[1]), F(p[2]), B(p[3]), B(p[4]), B(p[5]), B(p[6]), B(p[7]),
+            Controller.OnPacket(source, F(p[1]), F(p[2]), B(p[3]), B(p[4]), B(p[5]), B(p[6]), B(p[7]),
                 B(p[8]), B(p[9]), B(p[10]), B(p[11]), B(p[12]), q);
         }
 
