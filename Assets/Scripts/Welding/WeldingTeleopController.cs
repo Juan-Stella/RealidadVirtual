@@ -111,6 +111,15 @@ namespace FrankaVR.Welding
         bool _logicalMarkerVisible;
         int _approachStage = -1;
         Vector3 _approachLift, _approachPoint, _approachHand;
+        // Volver al inicio (RECENTRAR del mando celular): 0 subir, 1 trasladar en alto, 2 bajar a la pose inicial.
+        int _homeStage = -1;
+        float _homeTime;
+        Vector3 _homeLift, _homeTip;
+        bool _hasHome;
+        public bool ReturningHome => _homeStage >= 0;
+        // Pivote sobre la punta mientras se gira la torcha.
+        Vector3 _lastAxis;
+        float _pivotHold;
         float _approachTime;
         readonly RaycastHit[] _motionHits = new RaycastHit[32];
         readonly Collider[] _nearSurfaces = new Collider[32];
@@ -237,6 +246,7 @@ namespace FrankaVR.Welding
         public void ResetTo(Vector3 startPos)
         {
             _targetOrigin = "TipStart";
+            _homeTip = startPos; _hasHome = true; _homeStage = -1;
             _targetPos = ClampWorkspace(startPos - TipOffset());
             _smoothedPos = _targetPos;
             _smoothVel = Vector3.zero;
@@ -291,6 +301,8 @@ namespace FrankaVR.Welding
             { _nextHandSearch = Time.unscaledTime + 1f; _hand = FindAnyObjectByType<HandControllerInput>(); }
             bool approachKey = Input.GetKeyDown(KeyCode.B) | (_hand != null && _hand.ConsumeApproach());
             bool retreatKey = Input.GetKeyDown(KeyCode.C) | (_hand != null && _hand.ConsumeRetreat());
+            bool homeKey = _hand != null && _hand.ConsumeHome();
+            if (keyboardMotion && !Playing && homeKey) BeginReturnHome();
             if (keyboardMotion && !Playing && approachKey)
             {
                 if (Approaching) _approachStage = -1;
@@ -413,6 +425,32 @@ namespace FrankaVR.Welding
                     }
                 }
             }
+            if (ReturningHome && (rate.sqrMagnitude > 0f || cmd.SparkHeld || Approaching || Retracting))
+            {
+                // El operario toma el control: se corta la vuelta al inicio donde esta.
+                _homeStage = -1;
+                if (rate.sqrMagnitude > 0f || cmd.SparkHeld) { _physicalTarget = actual; _physicalVelocity = Vector3.zero; }
+                AssistMessage = "";
+            }
+            if (ReturningHome)
+            {
+                _homeTime += dt;
+                axis = LimitTilt(BaseApproach);
+                Vector3 destination = _homeStage == 0 ? _homeLift :
+                    _homeStage == 1 ? new Vector3(_homeTip.x, _homeLift.y, _homeTip.z) : _homeTip;
+                _physicalTarget = Vector3.MoveTowards(_physicalTarget, destination, ApproachSpeed * dt);
+                if (Vector3.Distance(actual, destination) < 0.005f)
+                {
+                    if (++_homeStage > 2) { _homeStage = -1; AssistMessage = ""; }
+                    _homeTime = 0f;
+                }
+                if (_homeTime > 12f)
+                {
+                    AssistMessage = "NO SE PUDO VOLVER AL INICIO — mover y volver a pulsar RECENTRAR";
+                    _physicalTarget = actual;
+                    _homeStage = -1;
+                }
+            }
             if (Approaching && (!AssistanceAvailable || rate.sqrMagnitude > 0f || cmd.SparkHeld))
             {
                 _approachStage = -1;
@@ -485,13 +523,21 @@ namespace FrankaVR.Welding
             }
             // Con la punta quieta (solo reorientar) no tocar el objetivo: el giro mueve la punta real un instante
             // y la proteccion desplazaria para siempre el punto sostenido.
-            bool commanded = rate.sqrMagnitude > 0f || cmd.SparkHeld || Approaching || Retracting || playing;
+            bool commanded = rate.sqrMagnitude > 0f || cmd.SparkHeld || Approaching || Retracting || playing || ReturningHome;
             if (commanded) _physicalTarget = GuardSurface(actual, _physicalTarget);
             _physicalSmooth = Vector3.SmoothDamp(_physicalSmooth, _physicalTarget, ref _physicalVelocity,
                 Mathf.Max(0.08f, PositionSmoothTime), Mathf.Infinity, dt);
             if (commanded) _physicalSmooth = GuardSurface(actual, _physicalSmooth);
             // Al reorientar mucho (aproximacion, programa), pivotar sobre la punta y no sobre el TCP: si no,
             // la punta barre la pieza. Con giros chicos se usa la geometria real, que deja la punta exacta.
+            // Mientras el operario gira la torcha (mando, IMU, I/K/J/L), el TCP se ubica con la
+            // inclinacion PEDIDA y no con la actual: el brazo se acomoda alrededor de la punta quieta.
+            // Medio segundo despues de dejar de girar se vuelve a la geometria real, que es exacta
+            // aunque la IK no llegue del todo al angulo.
+            _pivotHold = Vector3.Angle(axis, _lastAxis) > 0.05f ? 0.5f : Mathf.Max(0f, _pivotHold - dt);
+            _lastAxis = axis;
+            if (_pivotHold > 0f)
+                offset = Vector3.Slerp(offset, Quaternion.FromToRotation(Ik.ToolAxisWorld(), axis) * offset, Mathf.Clamp01(_pivotHold / 0.25f));
             float turn = Vector3.Angle(offset, axis);
             if (turn > 6f) offset = Vector3.Slerp(offset, axis.normalized * offset.magnitude, Mathf.Clamp01((turn - 6f) / 10f));
             _smoothedPos = ClampWorkspace(_physicalSmooth - offset);
@@ -726,6 +772,30 @@ namespace FrankaVR.Welding
             AssistMessage = "";
             Ik.solving = true;
             Torch.SetSparkRequested(false);
+            return true;
+        }
+
+        /// Volver a la pose inicial del juego (punta en TipStart, torcha vertical). Sube primero y
+        /// traslada en alto para no cruzar la pieza, igual que la aproximacion asistida.
+        public bool BeginReturnHome()
+        {
+            if (Torch == null || Ik == null || Ik.endEffector == null || Torch.Stuck) return false;
+            if (!_hasHome && Task != null && Task.TipStart != null) { _homeTip = Task.TipStart.position; _hasHome = true; }
+            if (!_hasHome) return false;
+            Torch.SetSparkRequested(false);
+            _approachStage = -1;
+            MotionBlocked = Retracting = false;
+            AssistanceSuspended = true;
+            ResetPhysicalCommand(Torch.ArcOriginPosition);
+            Vector3 offset = Torch.ArcOriginPosition - Ik.endEffector.position;
+            Vector3 lift = Torch.ArcOriginPosition;
+            lift.y = Mathf.Max(lift.y + 0.05f, _homeTip.y);
+            _homeLift = ClampWorkspace(lift - offset) + offset;
+            if (_keyboard != null) _keyboard.SetOrientation(Quaternion.identity); // torcha vertical, como al empezar
+            _homeTime = 0f;
+            _homeStage = 0;
+            AssistMessage = "VOLVIENDO AL INICIO";
+            Ik.solving = true;
             return true;
         }
 

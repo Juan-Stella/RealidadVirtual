@@ -83,6 +83,11 @@ namespace FrankaVR.Teleop
         public bool ConsumeUndo() => Consume(ref _undo);
         public bool ConsumeClear() => Consume(ref _clear);
 
+        // Volver a la pose inicial (RECENTRAR del mando celular; el ESP32 no lo manda).
+        bool _home;
+        public void RequestHome() { _home = true; _calibrateRequest = true; }
+        public bool ConsumeHome() => Consume(ref _home);
+
         /// Palanca como teclas WASD/QE: x derecha, y arriba, z adelante. Con la palanca
         /// apretada (altura) el eje adelante/atras sube y baja la torcha.
         public Vector3 StickRate()

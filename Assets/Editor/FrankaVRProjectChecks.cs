@@ -681,6 +681,34 @@ public static class FrankaVRProjectChecks
         while (Time.unscaledTime < until) yield return null;
         Require(!hand.Connected, "El timeout no libera el mando celular");
         Debug.Log("[Mando celular] paquetes HTTP=" + (phone.Packets - before) + " url=" + phone.Url);
+
+        // Pivote: inclinar 20 grados con la IMU virtual del celular; la punta deberia quedarse en su lugar.
+        Vector3 pivot = torch.ArcOriginPosition;
+        float drift = 0f;
+        string level = Ctl(0f, 0f, "0,0,0,0,0,0,0,0,0", true, Quaternion.identity).Trim();
+        string tilted = Ctl(0f, 0f, "0,0,0,0,0,0,0,0,0", true, Quaternion.Euler(20f, 0f, 0f)).Trim();
+        for (float t0 = Time.unscaledTime, next = 0f; Time.unscaledTime - t0 < 3.5f;)
+        {
+            if (Time.unscaledTime >= next) { next = Time.unscaledTime + 0.04f; HttpRequest(phone.Port, "POST", "/mando", Time.unscaledTime - t0 < 0.5f ? level : tilted); }
+            if (Time.unscaledTime - t0 >= 0.5f) drift = Mathf.Max(drift, Vector3.Distance(torch.ArcOriginPosition, pivot));
+            yield return null;
+        }
+        Debug.Log("[Mando celular] pivote: giro " + Vector3.Angle(Vector3.down, torch.PointingDir).ToString("0") +
+            " grados, punta se movio max " + (drift * 1000f).ToString("0.0") + " mm, al final " +
+            (Vector3.Distance(torch.ArcOriginPosition, pivot) * 1000f).ToString("0.0") + " mm");
+
+        // RECENTRAR: vuelta a la pose inicial del juego.
+        Require(task.TipStart != null, "Falta TipStart en WeldingTaskManager");
+        string home = HttpRequest(phone.Port, "POST", "/inicio", "");
+        Require(home.Contains("\"ok\":true"), "El servidor rechaza /inicio: " + home);
+        for (int i = 0; i < 3; i++) yield return null;
+        Require(teleop.ReturningHome, "RECENTRAR no inicia la vuelta al inicio");
+        until = Time.unscaledTime + 25f;
+        while (teleop.ReturningHome && Time.unscaledTime < until) yield return null;
+        float homeError = Vector3.Distance(torch.ArcOriginPosition, task.TipStart.position);
+        Require(homeError < 0.01f, "La vuelta al inicio no llego: " + (homeError * 1000f).ToString("0") + " mm " + teleop.AssistMessage);
+        Require(Vector3.Angle(torch.PointingDir, Vector3.down) < 8f, "La torcha no quedo vertical al volver al inicio");
+        Debug.Log("[Mando celular] inicio: error " + (homeError * 1000f).ToString("0.0") + " mm");
     }
 
     // Pedido HTTP sincrono a 127.0.0.1 (respuestas chicas, servidor en otro hilo).

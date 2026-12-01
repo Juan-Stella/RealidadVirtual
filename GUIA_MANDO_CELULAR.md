@@ -46,7 +46,7 @@ MandoCelular.html  --POST /mando-->  PhoneControllerServer (HTTP, puerto 8080)
 1. Abrir la app en el celular A (o Play en el Editor). Antes de ponerlo en el visor, leer en el HUD la dirección, por ejemplo `http://192.168.43.120:8080`. También queda en el log: `[Mando celular] Abrir en el otro celular: ...`.
 2. En el celular B, abrir esa dirección **escribiendo `http://`** en Chrome o Safari.
 3. Tocar **Pantalla completa** (en Android además fija la orientación horizontal). Arriba tiene que decir **"Conectado · Entrada: Mando"** en verde.
-4. Poner el celular A en el Cardboard. Al terminar, el operario mira hacia adelante y toca **RECENTRAR**.
+4. Poner el celular A en el Cardboard. Al terminar, el operario mira hacia adelante y toca **RECENTRAR** (el robot también vuelve a la pose inicial).
 
 ## 4. Controles
 
@@ -63,7 +63,7 @@ Disposición en horizontal: la palanca bajo el pulgar izquierdo y el GATILLO baj
 | DESHACER | deshacer | Borra el último tramo (Z). |
 | BORRAR (mantener 0,9 s) | borrar | Borra toda la trayectoria (R). Con una pulsación corta no hace nada. |
 | VISTA | vista | Cambia el punto de vista. Equivale a ACERCAR largo del ESP32. |
-| RECENTRAR | calibrar | Recentra el Cardboard y toma la inclinación actual como cero. Equivale a OK largo del ESP32. |
+| RECENTRAR | calibrar + `POST /inicio` | El robot **vuelve a la pose inicial del juego** (punta en `TipStart`, torcha vertical): sube 5 cm, se traslada en alto y baja, como ACERCAR. Mover la palanca o apretar el gatillo corta la vuelta. Además recentra el Cardboard y toma la inclinación actual como cero (lo mismo que OK largo del ESP32). |
 | Inclinar ▲ ▼ (mantener) | imu + cuaternión | Inclina la torcha hacia adelante/atrás según la vista (ángulo de avance), a 35°/s, hasta 60°. |
 | Inclinar ◀ ▶ (mantener) | imu + cuaternión | Inclina la torcha a los lados (ángulo de trabajo). |
 | GIRO (interruptor, verde) | imu + cuaternión | La torcha copia la inclinación del celular, igual que la IMU del ESP32. Ver 4.1. |
@@ -75,7 +75,9 @@ Las acciones (ACERCAR, OK, etc.) se mandan como un pulso de unos 180 ms y al men
 La línea CTL trae un cuaternión de IMU (`imu,qw,qx,qy,qz`, en ejes de Unity). La página arma ese cuaternión, así que Unity no cambió: `HandControllerInput.TryOrientation` toma como cero la orientación del primer paquete con `imu=1` (o la del momento de RECENTRAR) y le aplica a la torcha solo el giro desde ahí, sin saltos. Mientras no se toque ninguna flecha ni GIRO, la página manda `imu=0` y la orientación queda como antes (teclado y guía de costura).
 
 - **Flechas:** mientras se mantienen, giran el cuaternión en ejes de la vista: ▲ = Rx+, ▶ = Rz− (Unity es de mano izquierda).
-- **GIRO:** usa `RelativeOrientationSensor` (o `deviceorientation` si no está), lo pasa a ejes de la pantalla según `screen.orientation.angle` (como `DeviceOrientationControls` de three.js) y lo convierte a Unity espejando z: `(w, −x, −y, z)`. Se usa agarrado en horizontal. Inclinar la parte de arriba hacia adelante equivale a ▲; girarlo como un volante hacia la derecha equivale a ▶.
+- **GIRO:** usa `RelativeOrientationSensor` (o `deviceorientation` si no está) y lo pasa a ejes de la pantalla según `screen.orientation.angle` (como `DeviceOrientationControls` de three.js). Al activar GIRO o al tocar RECENTRAR, la página detecta cómo se sostiene el celular:
+  - **Acostado** (pantalla hacia arriba, como una bandeja; es la forma recomendada): pantalla (x derecha, y adelante, z arriba) → Unity `(w, −x, −z, −y)`. Bajar el borde de adelante = ▲; bajar el costado derecho = ▶.
+  - **Parado** (pantalla hacia el usuario): pantalla (x derecha, y arriba, z hacia el usuario) → Unity `(w, −x, −y, z)`. Inclinar la parte de arriba hacia adelante = ▲; girarlo como un volante hacia la derecha = ▶.
 - **Página segura (HTTPS):** los navegadores solo dan el giroscopio en páginas seguras. Por eso la app sirve la misma página también en **`https://IP:8443`**, con un certificado propio autofirmado (`Resources/MandoCelularCert.bytes`, contraseña `frankavr`, vence el 02/01/2028). Si se toca GIRO en la versión `http://`, la página muestra el enlace a la segura. La primera vez el navegador avisa que la conexión "no es privada":
   - **iPhone (Safari):** *Mostrar detalles* › *visitar este sitio web* › confirmar. Después, al tocar GIRO, Safari pide permiso para "movimiento y orientación": *Permitir*.
   - **Android (Chrome):** *Configuración avanzada* › *Acceder a … (sitio no seguro)*.
@@ -83,6 +85,10 @@ La línea CTL trae un cuaternión de IMU (`imu,qw,qx,qy,qz`, en ejes de Unity). 
   - Si GIRO no recibe datos en 1,5 s, se apaga solo y muestra un aviso.
   - Para regenerar el certificado (Git Bash): `openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 397 -subj "/CN=FrankaVR Mando Celular" -addext "subjectAltName=DNS:frankavr.local" -addext "extendedKeyUsage=serverAuth"` y después `openssl pkcs12 -export -in cert.pem -inkey key.pem -out MandoCelularCert.bytes -passout pass:frankavr -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1`. iOS rechaza certificados de más de 825 días, y Mono necesita el PFX en 3DES.
 
+
+### 4.2 Giro sobre la punta
+
+Al inclinar la torcha (flechas, GIRO, IMU del ESP32 o I/K/J/L), la punta se queda en su lugar y el brazo se acomoda alrededor. En `WeldingTeleopController.ApplyMotion`, mientras cambia el eje pedido (y medio segundo después), el objetivo del TCP se calcula con la inclinación **pedida**: `FromToRotation(Ik.ToolAxisWorld(), axis) * offset`. Antes se calculaba con la actual, y la punta se corría mientras el brazo giraba. Después vuelve a la geometría real, que es exacta aunque la IK no llegue al ángulo. No se tocaron la IK, ni `PandaIK.endEffector`, ni la deposición.
 
 ## 5. Seguridad y comportamiento ante fallas
 
@@ -101,6 +107,7 @@ La línea CTL trae un cuaternión de IMU (`imu,qw,qx,qy,qz`, en ejes de Unity). 
 | Verificación *Mando Wi-Fi (UDP)* con la parte HTTP | **Escrita, no ejecutada.** Unity en modo batch dio "No valid Unity Editor license found" (hay que iniciar sesión en el Hub). Correrla desde el menú *FrankaVR › Verificacion › Mando Wi-Fi (UDP)*. |
 | Inclinación con flechas y GIRO (01/12) | **Implementado.** Probado en Chromium headless: ▲ da Rx+ ~35°/s, ▶ da Rz−, tope de 60°, RECENTRAR vuelve a cero en el mismo paquete que calibra, y la cuenta del giroscopio da el mismo sentido que las flechas. **GIRO no está probado en un celular real** (el sentido según `screen.orientation.angle` puede venir invertido: avisar y se corrige en `nuevaOrientacionCelular`). |
 | HTTPS en 8443 (01/12) | **Implementado.** Probado fuera de Unity (.NET 8): TLS 1.2, página y POST de CTL por HTTPS; en Chromium la versión segura es contexto seguro y GIRO llega a pedir el sensor. Compila contra Unity. **No probado dentro de Unity** (Mono/UnityTLS en el Editor, IL2CPP en Android) ni con un iPhone real. Si falla, el log dice `[Mando celular] Certificado HTTPS invalido` o `No se pudo abrir el puerto HTTPS`, y el HTTP sigue andando. |
+| Giro sobre la punta, RECENTRAR = inicio, GIRO acostado (01/12) | **Implementado.** Compila contra Unity. La página se probó en Chromium: con el celular acostado y parado, los ejes dan el mismo sentido que las flechas, y RECENTRAR manda `/inicio`. La verificación *Mando Wi-Fi (UDP)* ahora mide cuánto se mueve la punta al inclinar 20° (log `[Mando celular] pivote`) y exige que RECENTRAR deje la punta a menos de 10 mm de `TipStart` con la torcha vertical. **No ejecutada todavía en Unity.** |
 | Celular A real (build Android/Cardboard) + celular B real | Palanca y botones probados por el usuario el 01/12 con Unity en la PC. Falta el build Android. |
 
 ## 7. Problemas comunes

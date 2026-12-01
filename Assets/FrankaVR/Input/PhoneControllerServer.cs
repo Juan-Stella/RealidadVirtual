@@ -139,6 +139,14 @@ namespace FrankaVR.Teleop
             while (_queue.Count > 32) _queue.TryDequeue(out _);
             while (_queue.TryDequeue(out string line))
             {
+                if (line == HomeCommand)
+                {
+                    // RECENTRAR: robot a la pose inicial del juego (WeldingTeleopController.BeginReturnHome).
+                    HandControllerInput hand = Bridge != null ? Bridge.Controller : null;
+                    if (hand == null) hand = FindAnyObjectByType<HandControllerInput>();
+                    if (hand != null) hand.RequestHome();
+                    continue;
+                }
                 Packets++;
                 if (Bridge != null) Bridge.OnBleMessage(line);
             }
@@ -277,6 +285,8 @@ namespace FrankaVR.Teleop
                         Respond(stream, 200, "text/html; charset=utf-8", _page, close);
                     else if (method == "POST" && path == "/mando")
                         Respond(stream, 200, "application/json", HandlePacket(ip, Encoding.ASCII.GetString(body)), close);
+                    else if (method == "POST" && path == "/inicio")
+                        Respond(stream, 200, "application/json", HandleHome(ip), close);
                     else if (method == "GET" && path == "/estado")
                         Respond(stream, 200, "application/json", StatusJson(true, ""), close);
                     else if (path == "/favicon.ico")
@@ -310,6 +320,19 @@ namespace FrankaVR.Teleop
             }
             _client = ip;
             _queue.Enqueue(line);
+            return StatusJson(true, "");
+        }
+
+        const string HomeCommand = "INICIO";
+
+        string HandleHome(string ip)
+        {
+            lock (_ownerLock)
+            {
+                if (_owner.Length > 0 && _owner != ip && (DateTime.UtcNow - _ownerSeen).TotalSeconds < OwnerTimeoutSec)
+                    return StatusJson(false, "otro celular tiene el mando (" + _owner + ")");
+            }
+            _queue.Enqueue(HomeCommand);
             return StatusJson(true, "");
         }
 
