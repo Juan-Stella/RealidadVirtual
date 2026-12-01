@@ -2,7 +2,10 @@ using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
 using UnityEngine;
@@ -19,10 +22,15 @@ namespace FrankaVR.Teleop
     /// Cada linea pasa por GlovePacketBridge.OnBleMessage, igual que los paquetes UDP del mando
     /// ESP32: HandControllerInput y HybridTeleopInput no distinguen de donde vienen.
     /// Un solo celular manda a la vez; otro queda rechazado mientras el primero siga enviando.
+    /// La misma pagina tambien se sirve por HTTPS en el puerto 8443 con un certificado autofirmado
+    /// (Resources/MandoCelularCert.bytes): los navegadores solo dan el giroscopio (boton GIRO) en
+    /// paginas seguras, y en iPhone no hay otra forma. Si el HTTPS falla, el HTTP sigue igual.
     /// </summary>
     public class PhoneControllerServer : MonoBehaviour
     {
         public int Port = 8080;
+        [Tooltip("Puerto HTTPS (para GIRO). 0 = apagado.")]
+        public int HttpsPort = 8443;
         public GlovePacketBridge Bridge;
         [Tooltip("Otro celular puede tomar el mando si el actual no manda nada en este tiempo.")]
         public float OwnerTimeoutSec = 2f;
@@ -30,6 +38,8 @@ namespace FrankaVR.Teleop
         [Header("Estado (solo lectura)")]
         public bool Listening;
         public string Url = "";
+        public bool SecureListening;
+        public string SecureUrl = "";
         public int Packets;
         public string ClientAddress = "";
         public string LastError = "";
@@ -40,7 +50,9 @@ namespace FrankaVR.Teleop
         const int MaxConnections = 8;
         const int MaxBody = 512;
 
-        TcpListener _listener;
+        TcpListener _listener, _secureListener;
+        X509Certificate2 _certificate;
+        const string CertificatePassword = "frankavr"; // certificado de prueba, solo para la red local
         Thread _acceptThread;
         volatile bool _run;
         int _connections;
@@ -57,6 +69,12 @@ namespace FrankaVR.Teleop
         {
             TextAsset page = Resources.Load<TextAsset>("MandoCelular");
             if (page != null) _page = Encoding.UTF8.GetBytes(page.text);
+            if (_certificate == null)
+            {
+                TextAsset cert = Resources.Load<TextAsset>("MandoCelularCert");
+                try { if (cert != null) _certificate = new X509Certificate2(cert.bytes, CertificatePassword); }
+                catch (Exception e) { Debug.LogWarning("[Mando celular] Certificado HTTPS invalido, solo HTTP: " + e.Message); }
+            }
             Open();
         }
 
@@ -71,7 +89,7 @@ namespace FrankaVR.Teleop
                 _listener.Start();
                 _run = true;
                 TcpListener listener = _listener;
-                _acceptThread = new Thread(() => AcceptLoop(listener)) { IsBackground = true, Name = "FrankaVR mando celular" };
+                _acceptThread = new Thread(() => AcceptLoop(listener, false)) { IsBackground = true, Name = "FrankaVR mando celular" };
                 _acceptThread.Start();
                 Listening = true;
                 LastError = "";
@@ -85,15 +103,32 @@ namespace FrankaVR.Teleop
                 CurrentUrl = Url = "";
                 Debug.LogWarning("[Mando celular] No se pudo abrir el puerto " + Port + ": " + e.Message);
             }
+            if (!Listening || _certificate == null || HttpsPort <= 0) return;
+            try
+            {
+                _secureListener = new TcpListener(IPAddress.Any, HttpsPort);
+                _secureListener.Start();
+                TcpListener secure = _secureListener;
+                new Thread(() => AcceptLoop(secure, true)) { IsBackground = true, Name = "FrankaVR mando celular HTTPS" }.Start();
+                SecureListening = true;
+                RefreshUrl();
+                Debug.Log("[Mando celular] Version segura (GIRO): " + SecureUrl);
+            }
+            catch (Exception e)
+            {
+                SecureListening = false;
+                Debug.LogWarning("[Mando celular] No se pudo abrir el puerto HTTPS " + HttpsPort + ": " + e.Message);
+            }
         }
 
         void Close()
         {
             _run = false;
-            Listening = false;
+            Listening = SecureListening = false;
             CurrentUrl = "";
             try { _listener?.Stop(); } catch (Exception) { }
-            _listener = null;
+            try { _secureListener?.Stop(); } catch (Exception) { }
+            _listener = _secureListener = null;
             _acceptThread = null;
         }
 
@@ -123,7 +158,9 @@ namespace FrankaVR.Teleop
 
         void RefreshUrl()
         {
-            CurrentUrl = Url = "http://" + LocalAddress() + ":" + Port;
+            string ip = LocalAddress();
+            CurrentUrl = Url = "http://" + ip + ":" + Port;
+            SecureUrl = SecureListening ? "https://" + ip + ":" + HttpsPort : "";
         }
 
         static string LocalAddress()
@@ -159,9 +196,9 @@ namespace FrankaVR.Teleop
             return "IP-DEL-CELULAR";
         }
 
-        void AcceptLoop(TcpListener listener)
+        void AcceptLoop(TcpListener listener, bool secure)
         {
-            while (_run && listener == _listener)
+            while (_run && (listener == _listener || listener == _secureListener))
             {
                 try
                 {
@@ -172,16 +209,17 @@ namespace FrankaVR.Teleop
                         client.Close();
                         continue;
                     }
-                    new Thread(() => Serve(client)) { IsBackground = true, Name = "FrankaVR mando celular (cliente)" }.Start();
+                    new Thread(() => Serve(client, secure)) { IsBackground = true, Name = "FrankaVR mando celular (cliente)" }.Start();
                 }
                 catch (ObjectDisposedException) { break; }
-                catch (SocketException) { if (!_run || listener != _listener) break; }
+                catch (SocketException) { if (!_run || (listener != _listener && listener != _secureListener)) break; }
                 catch (Exception) { }
             }
         }
 
-        void Serve(TcpClient client)
+        void Serve(TcpClient client, bool secure)
         {
+            SslStream ssl = null;
             try
             {
                 client.NoDelay = true;
@@ -190,7 +228,16 @@ namespace FrankaVR.Teleop
                 // Navegadores abren conexiones por adelantado y tardan en usarlas: 2 minutos de espera.
                 net.ReadTimeout = 120000;
                 net.WriteTimeout = 3000;
-                var input = new BufferedStream(net, 2048);
+                Stream stream = net;
+                if (secure)
+                {
+                    net.ReadTimeout = 10000; // el saludo TLS no deberia tardar
+                    ssl = new SslStream(net, false);
+                    ssl.AuthenticateAsServer(_certificate, false, SslProtocols.Tls12, false);
+                    net.ReadTimeout = 120000;
+                    stream = ssl;
+                }
+                var input = new BufferedStream(stream, 2048);
                 while (_run)
                 {
                     string requestLine = ReadLine(input);
@@ -209,7 +256,7 @@ namespace FrankaVR.Teleop
                         else if (name.Equals("Connection", StringComparison.OrdinalIgnoreCase) && value.Equals("close", StringComparison.OrdinalIgnoreCase)) close = true;
                     }
                     if (header == null) break;
-                    if (contentLength < 0 || contentLength > MaxBody) { Respond(net, 413, "text/plain", "Demasiado grande", true); break; }
+                    if (contentLength < 0 || contentLength > MaxBody) { Respond(stream, 413, "text/plain", "Demasiado grande", true); break; }
                     byte[] body = new byte[contentLength];
                     int read = 0;
                     while (read < contentLength)
@@ -227,21 +274,22 @@ namespace FrankaVR.Teleop
                     if (q >= 0) path = path.Substring(0, q);
 
                     if (method == "GET" && (path == "/" || path == "/index.html" || path == "/mando"))
-                        Respond(net, 200, "text/html; charset=utf-8", _page, close);
+                        Respond(stream, 200, "text/html; charset=utf-8", _page, close);
                     else if (method == "POST" && path == "/mando")
-                        Respond(net, 200, "application/json", HandlePacket(ip, Encoding.ASCII.GetString(body)), close);
+                        Respond(stream, 200, "application/json", HandlePacket(ip, Encoding.ASCII.GetString(body)), close);
                     else if (method == "GET" && path == "/estado")
-                        Respond(net, 200, "application/json", StatusJson(true, ""), close);
+                        Respond(stream, 200, "application/json", StatusJson(true, ""), close);
                     else if (path == "/favicon.ico")
-                        Respond(net, 204, "text/plain", "", close);
+                        Respond(stream, 204, "text/plain", "", close);
                     else
-                        Respond(net, 404, "text/plain", "No existe", close);
+                        Respond(stream, 404, "text/plain", "No existe", close);
                     if (close) break;
                 }
             }
             catch (Exception) { /* celular que se fue o corte de Wi-Fi: se cierra la conexion */ }
             finally
             {
+                try { ssl?.Dispose(); } catch (Exception) { }
                 try { client.Close(); } catch (Exception) { }
                 Interlocked.Decrement(ref _connections);
             }
@@ -267,7 +315,8 @@ namespace FrankaVR.Teleop
 
         string StatusJson(bool ok, string reason)
         {
-            return "{\"ok\":" + (ok ? "true" : "false") + ",\"estado\":\"" + Escape(_status) + "\",\"motivo\":\"" + Escape(reason) + "\"}";
+            return "{\"ok\":" + (ok ? "true" : "false") + ",\"estado\":\"" + Escape(_status) + "\",\"motivo\":\"" + Escape(reason) +
+                   "\",\"https\":" + (SecureListening ? HttpsPort : 0) + "}";
         }
 
         static string Escape(string s) => (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
@@ -286,10 +335,10 @@ namespace FrankaVR.Teleop
             return sb.ToString();
         }
 
-        static void Respond(NetworkStream net, int code, string type, string body, bool close) =>
+        static void Respond(Stream net, int code, string type, string body, bool close) =>
             Respond(net, code, type, Encoding.UTF8.GetBytes(body), close);
 
-        static void Respond(NetworkStream net, int code, string type, byte[] body, bool close)
+        static void Respond(Stream net, int code, string type, byte[] body, bool close)
         {
             string reason = code == 200 ? "OK" : code == 204 ? "No Content" : code == 404 ? "Not Found" : "Error";
             string head = "HTTP/1.1 " + code + " " + reason + "\r\n" +

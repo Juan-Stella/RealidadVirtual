@@ -28,6 +28,7 @@ MandoCelular.html  --POST /mando-->  PhoneControllerServer (HTTP, puerto 8080)
 | Archivo | Qué es |
 |---|---|
 | `Assets/FrankaVR/Input/PhoneControllerServer.cs` | Servidor HTTP (TcpListener, sin paquetes externos). Encola las líneas y las pasa al puente en `Update`. Publica `PhoneControllerServer.CurrentUrl`. |
+| `Assets/FrankaVR/Input/Resources/MandoCelularCert.bytes` | Certificado autofirmado (PFX) para servir la página también por HTTPS en el 8443 (GIRO). Es solo de prueba para la red local, no es un secreto. |
 | `Assets/FrankaVR/Input/Resources/MandoCelular.html` | La página del mando: HTML/CSS/JS en un solo archivo, sin librerías. Se carga como `TextAsset` con `Resources.Load("MandoCelular")`. |
 | `Assets/Input/GlovePacketBridge.cs` | En `Awake` agrega `PhoneControllerServer` junto a `UdpControllerReceiver` (una línea). No hace falta tocar la escena. |
 | `Assets/FrankaVR/V6/VR/VRTrainingHUDV6.cs` | Fuera de la práctica, el HUD muestra "Mando celular: abrí http://IP:8080 en el otro celular" (mientras no haya un mando conectado). |
@@ -75,7 +76,12 @@ La línea CTL trae un cuaternión de IMU (`imu,qw,qx,qy,qz`, en ejes de Unity). 
 
 - **Flechas:** mientras se mantienen, giran el cuaternión en ejes de la vista: ▲ = Rx+, ▶ = Rz− (Unity es de mano izquierda).
 - **GIRO:** usa `RelativeOrientationSensor` (o `deviceorientation` si no está), lo pasa a ejes de la pantalla según `screen.orientation.angle` (como `DeviceOrientationControls` de three.js) y lo convierte a Unity espejando z: `(w, −x, −y, z)`. Se usa agarrado en horizontal. Inclinar la parte de arriba hacia adelante equivale a ▲; girarlo como un volante hacia la derecha equivale a ▶.
-- **Página segura:** los navegadores solo dan el giroscopio con HTTPS, y la app sirve HTTP. Para probar en **Android/Chrome**: abrir `chrome://flags`, buscar *Insecure origins treated as secure*, agregar la dirección exacta (por ejemplo `http://192.168.43.120:8080`), poner *Enabled* y tocar *Relaunch*. Si la IP de A cambia, hay que actualizarla ahí. En **iPhone** no hay forma sin HTTPS: usar las flechas. Si GIRO no recibe datos en 1,5 s, se apaga solo y muestra un aviso.
+- **Página segura (HTTPS):** los navegadores solo dan el giroscopio en páginas seguras. Por eso la app sirve la misma página también en **`https://IP:8443`**, con un certificado propio autofirmado (`Resources/MandoCelularCert.bytes`, contraseña `frankavr`, vence el 02/01/2028). Si se toca GIRO en la versión `http://`, la página muestra el enlace a la segura. La primera vez el navegador avisa que la conexión "no es privada":
+  - **iPhone (Safari):** *Mostrar detalles* › *visitar este sitio web* › confirmar. Después, al tocar GIRO, Safari pide permiso para "movimiento y orientación": *Permitir*.
+  - **Android (Chrome):** *Configuración avanzada* › *Acceder a … (sitio no seguro)*.
+  - Alternativa solo para Android, sin HTTPS: `chrome://flags` › *Insecure origins treated as secure* › agregar `http://IP:8080` › *Relaunch*.
+  - Si GIRO no recibe datos en 1,5 s, se apaga solo y muestra un aviso.
+  - Para regenerar el certificado (Git Bash): `openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 397 -subj "/CN=FrankaVR Mando Celular" -addext "subjectAltName=DNS:frankavr.local" -addext "extendedKeyUsage=serverAuth"` y después `openssl pkcs12 -export -in cert.pem -inkey key.pem -out MandoCelularCert.bytes -passout pass:frankavr -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1`. iOS rechaza certificados de más de 825 días, y Mono necesita el PFX en 3DES.
 
 
 ## 5. Seguridad y comportamiento ante fallas
@@ -94,6 +100,7 @@ La línea CTL trae un cuaternión de IMU (`imu,qw,qx,qy,qz`, en ejes de Unity). 
 | Servidor + página de punta a punta | **Probado** fuera de Unity: el `.cs` real con stubs mínimos de UnityEngine y la página abierta en Chromium headless. Palanca, gatillo, los 6 pulsos, ALTURA, BORRAR corto (no borra) y largo (borra): llegaron las líneas CTL correctas, a ~22 por segundo. Se ve bien en horizontal y en vertical. |
 | Verificación *Mando Wi-Fi (UDP)* con la parte HTTP | **Escrita, no ejecutada.** Unity en modo batch dio "No valid Unity Editor license found" (hay que iniciar sesión en el Hub). Correrla desde el menú *FrankaVR › Verificacion › Mando Wi-Fi (UDP)*. |
 | Inclinación con flechas y GIRO (01/12) | **Implementado.** Probado en Chromium headless: ▲ da Rx+ ~35°/s, ▶ da Rz−, tope de 60°, RECENTRAR vuelve a cero en el mismo paquete que calibra, y la cuenta del giroscopio da el mismo sentido que las flechas. **GIRO no está probado en un celular real** (el sentido según `screen.orientation.angle` puede venir invertido: avisar y se corrige en `nuevaOrientacionCelular`). |
+| HTTPS en 8443 (01/12) | **Implementado.** Probado fuera de Unity (.NET 8): TLS 1.2, página y POST de CTL por HTTPS; en Chromium la versión segura es contexto seguro y GIRO llega a pedir el sensor. Compila contra Unity. **No probado dentro de Unity** (Mono/UnityTLS en el Editor, IL2CPP en Android) ni con un iPhone real. Si falla, el log dice `[Mando celular] Certificado HTTPS invalido` o `No se pudo abrir el puerto HTTPS`, y el HTTP sigue andando. |
 | Celular A real (build Android/Cardboard) + celular B real | Palanca y botones probados por el usuario el 01/12 con Unity en la PC. Falta el build Android. |
 
 ## 7. Problemas comunes
@@ -104,7 +111,9 @@ La línea CTL trae un cuaternión de IMU (`imu,qw,qx,qy,qz`, en ejes de Unity). 
 | El HUD muestra `http://IP-DEL-CELULAR:8080` | La app no encontró su IPv4. Buscarla en Ajustes → Wi-Fi → red actual del celular A. |
 | "Conectado" pero el robot no se mueve | Mirar si arriba dice `Entrada: Mando`. Si dice `Guante BLE`, hay paquetes IMU del guante, que tienen prioridad. Revisar también que la práctica esté iniciada (OK sobre el botón del menú). |
 | Se corta a ratos | Wi-Fi débil o ahorro de energía del celular B. Mantener la pantalla encendida (subir el tiempo de bloqueo). |
-| GIRO dice "necesita página segura" | Falta el paso de `chrome://flags` (sección 4.1), o la dirección cargada ahí no coincide con la actual. |
+| GIRO dice "necesita la versión segura" | Tocar el enlace `https://…:8443` y aceptar el aviso del certificado (sección 4.1). |
+| La versión `https://…:8443` no abre en la PC | Revisar que exista la regla de firewall del Editor de Unity para redes privadas, o agregar el 8443 a la regla del 8080. |
+| Un celular no llega a la PC en el Wi-Fi de la facultad ("INGENIERIA …") | La red aísla a los clientes entre sí. Usar la zona Wi-Fi del celular y marcar esa red como privada en la PC. |
 | La torcha se inclina al revés con GIRO | Avisar: hay que invertir el signo en `nuevaOrientacionCelular` de la página. Mientras, usar las flechas. |
 | Puerto 8080 ocupado (Editor) | Otro programa en la PC usa el 8080. Cambiar `Port` en el componente `PhoneControllerServer` (en Play) o en el código. |
 
@@ -116,5 +125,5 @@ La línea CTL trae un cuaternión de IMU (`imu,qw,qx,qy,qz`, en ejes de Unity). 
 - **Ideas pendientes (en orden de valor):**
   1. Probar en dos celulares reales y medir la latencia.
   2. Mostrar en la página el estado de la práctica (fase, puntos grabados): el servidor ya responde un JSON con `estado` en cada envío.
-  3. GIRO sin tocar `chrome://flags`: servir HTTPS con un certificado autofirmado, o usar una app nativa que mande la misma línea CTL por UDP al puerto 4211 (`UdpControllerReceiver` ya la acepta de cualquier IP).
+  3. GIRO sin aviso de certificado: instalar una CA propia en los celulares, o usar una app nativa que mande la misma línea CTL por UDP al puerto 4211 (`UdpControllerReceiver` ya la acepta de cualquier IP).
   4. QR en el HUD con la dirección (como `qr_hmi.png` del HMI de la CAVE).

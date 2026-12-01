@@ -266,7 +266,11 @@ function alOrientar(ev) {
 }
 async function prenderGiro() {
   if (!window.isSecureContext) {
-    $("aviso").textContent = "GIRO necesita página segura. En Chrome (Android): chrome://flags › \"Insecure origins treated as secure\" › agregar " + location.origin + " › Relaunch. Mientras, usá las flechas.";
+    // La app sirve la misma página por HTTPS (certificado propio): el navegador avisa una vez y se acepta.
+    const puerto = M.https || 8443;
+    const segura = "https://" + location.hostname + ":" + puerto + "/";
+    $("aviso").innerHTML = "GIRO necesita la versión segura: <a style='color:var(--azul)' href='" + segura + "'>" + segura +
+      "</a>. El navegador avisa que «no es privada»: tocá <b>Mostrar detalles › visitar este sitio web</b> (iPhone) o <b>Configuración avanzada › Acceder</b> (Android).";
     return false;
   }
   try {
@@ -324,6 +328,7 @@ async function enviar() {
     M.ultimoOk = Date.now();
     M.motivo = d.ok ? "" : (d.motivo || "rechazado");
     M.estado = d.estado || "";
+    M.https = d.https || 0;
   } catch (e) { /* se reintenta en el próximo envío */ }
   clearTimeout(reloj);
   M.enviando = false;
@@ -423,7 +428,9 @@ $("b-altura").addEventListener("pointerdown", (ev) => {
 document.querySelectorAll("[data-incl]").forEach((t) => boton(t,
   () => { if (I.giro) return; I.activa = true; I.botones.add(t.dataset.incl); },
   () => { I.botones.delete(t.dataset.incl); }));
-$("b-giro").addEventListener("pointerdown", async (ev) => {
+// "click" y no "pointerdown": Safari (iPhone) solo deja pedir el permiso del giroscopio en un toque completo.
+$("b-giro").addEventListener("pointerdown", (ev) => ev.preventDefault());
+$("b-giro").addEventListener("click", async (ev) => {
   ev.preventDefault(); vibrar(12);
   if (I.giro) { I.giro = false; apagarGiro(); $("b-giro").classList.remove("activo"); return; }
   if (await prenderGiro()) {
