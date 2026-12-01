@@ -36,10 +36,18 @@
               padding: 6px 10px; font-size: 12px; }
   #aviso { font-size: 13px; color: var(--naranjaT); min-height: 18px; margin: 4px 0; }
 
-  .zona { flex: 1; min-height: 0; display: grid; gap: 10px 14px; align-items: center; justify-items: center;
-          grid-template-columns: 1fr; grid-template-rows: 1fr auto auto;
-          grid-template-areas: "palanca" "principal" "extra"; }
-  .g-palanca { grid-area: palanca; } .g-principal { grid-area: principal; } .g-extra { grid-area: extra; }
+  .zona { flex: 1; min-height: 0; display: grid; gap: 8px 14px; align-items: center; justify-items: center;
+          grid-template-columns: 1fr auto; grid-template-rows: 1fr auto auto;
+          grid-template-areas: "palanca palanca" "principal incl" "extra extra"; }
+  .g-palanca { grid-area: palanca; } .g-principal { grid-area: principal; } .g-extra { grid-area: extra; } .g-incl { grid-area: incl; }
+
+  /* Inclinación de la torcha (IMU virtual) */
+  .cruz { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); gap: 4px; }
+  .cruz .tecla { font-size: 20px; border-radius: 12px; }
+  .cruz .ar { grid-area: 1 / 2; } .cruz .ab { grid-area: 3 / 2; } .cruz .iz { grid-area: 2 / 1; } .cruz .de { grid-area: 2 / 3; }
+  .cruz .centro { grid-area: 2 / 2; font-size: 10.5px; }
+  #b-giro.activo { background: var(--verde); color: #0E1A2E; }
+  #incl-lectura { font-family: var(--mono); font-size: 11px; color: var(--tenue2); }
   .grupo { display: flex; flex-direction: column; align-items: center; gap: 6px; }
   .grupo-nombre { font-size: 12px; color: var(--tenue); letter-spacing: .06em; text-transform: uppercase; }
 
@@ -76,12 +84,15 @@
   .tecla.cargando .carga { width: 100%; transition: width .9s linear; }
 
   /* Horizontal: palanca a la izquierda, gatillo y acciones a la derecha */
+  #pad { width: min(56vw, 34vh, 230px); }
+  #gatillo { width: min(58vw, 330px); }
+  .g-principal .acciones { width: min(58vw, 330px); }
   @media (orientation: landscape) {
-    .zona { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr auto;
-            grid-template-areas: "palanca principal" "palanca extra"; }
-    #pad { width: min(40vw, 62vh, 260px); }
-    #gatillo { width: min(42vw, 330px); height: 64px; }
-    .acciones, .extra { width: min(42vw, 330px); }
+    .zona { grid-template-columns: auto auto 1fr; grid-template-rows: 1fr auto;
+            grid-template-areas: "palanca incl principal" "palanca incl extra"; }
+    #pad { width: min(34vw, 62vh, 250px); }
+    #gatillo, .g-principal .acciones, .extra { width: min(38vw, 330px); }
+    #gatillo { height: 64px; }
     .acciones .tecla { height: 50px; }
     .extra .tecla { height: 40px; }
   }
@@ -112,6 +123,17 @@
   <div class="grupo g-palanca"><span class="grupo-nombre" id="palanca-nombre">Mover torcha</span>
     <div id="pad" aria-label="Palanca"><div id="perilla"></div></div>
     <div class="palanca-pie"><span id="lectura">x 0.00 · y 0.00</span></div>
+  </div>
+
+  <div class="grupo g-incl"><span class="grupo-nombre">Inclinar torcha</span>
+    <div class="cruz">
+      <button class="tecla ar" type="button" data-incl="adelante" aria-label="Inclinar hacia adelante">▲</button>
+      <button class="tecla iz" type="button" data-incl="izquierda" aria-label="Inclinar a la izquierda">◀</button>
+      <button class="tecla centro" type="button" id="b-giro">GIRO</button>
+      <button class="tecla de" type="button" data-incl="derecha" aria-label="Inclinar a la derecha">▶</button>
+      <button class="tecla ab" type="button" data-incl="atras" aria-label="Inclinar hacia atrás">▼</button>
+    </div>
+    <span id="incl-lectura">sin inclinar</span>
   </div>
 
   <div class="grupo g-principal">
@@ -146,7 +168,9 @@
     <tr><td>DESHACER</td><td>Borra el último tramo grabado.</td></tr>
     <tr><td>BORRAR</td><td>Mantener 1 s: borra toda la trayectoria.</td></tr>
     <tr><td>VISTA</td><td>Cambia el punto de vista.</td></tr>
-    <tr><td>RECENTRAR</td><td>Recentra la vista del Cardboard hacia donde mira el operario.</td></tr>
+    <tr><td>RECENTRAR</td><td>Recentra la vista del Cardboard hacia donde mira el operario. También toma la inclinación actual como punto de partida.</td></tr>
+    <tr><td>Inclinar ▲▼◀▶</td><td>Mantener: la torcha se inclina hacia adelante/atrás (ángulo de avance) o a los lados (ángulo de trabajo), según la vista.</td></tr>
+    <tr><td>GIRO</td><td>La torcha copia la inclinación del celular (agarrado en horizontal). Necesita página segura: en Android, Chrome › chrome://flags › "Insecure origins treated as secure" › agregar esta dirección › Relaunch.</td></tr>
   </table>
   <p>Este celular y el de los lentes tienen que estar en la misma red Wi-Fi (o uno compartiendo internet al otro). Si se cierra o apaga esta página, el robot suelta el gatillo y se queda quieto en 0,35 s.</p>
   <button type="button" class="etiqueta" id="b-cerrar-ayuda">Cerrar</button>
@@ -176,10 +200,118 @@ function pulso(nombre) {
 }
 function lineaCTL() {
   const f = (v) => (Math.round(v * 100) / 100).toFixed(2);
+  const q4 = (v) => v.toFixed(4);
+  const q = I.q;
   const campos = [f(M.x), f(M.y), M.gatillo ? 1 : 0, pulso("acercar"), pulso("retirar"), pulso("ok"), pulso("deshacer"),
-                  pulso("borrar"), M.altura ? 1 : 0, pulso("calibrar"), pulso("vista"), 0, "1.0000", "0.0000", "0.0000", "0.0000"];
+                  pulso("borrar"), M.altura ? 1 : 0, pulso("calibrar"), pulso("vista"),
+                  I.activa && Date.now() >= I.pausaHasta ? 1 : 0, q4(q[0]), q4(q[1]), q4(q[2]), q4(q[3])];
   return "CTL," + campos.join(",");
 }
+
+// ---------- Inclinación: IMU virtual ----------
+// La línea CTL lleva un cuaternión "ya en ejes Unity" (x derecha, y arriba, z adelante), igual que la
+// IMU del ESP32. HandControllerInput toma la orientación del primer paquete con imu=1 (o la de
+// RECENTRAR) como cero y aplica a la torcha solo el giro desde ahí: no hay saltos.
+// Cuaterniones como [w, x, y, z].
+const I = { q: [1, 0, 0, 0], activa: false, botones: new Set(), giro: false, ref: null, ultimo: 0, sensor: null, pausaHasta: 0 };
+const VEL_GRADOS_S = 35;      // velocidad de inclinación con los botones
+const LIMITE_GRADOS = 60;     // con los botones no se pasa de esto (evita vueltas raras en la app)
+function qMul(a, b) {
+  return [a[0]*b[0] - a[1]*b[1] - a[2]*b[2] - a[3]*b[3],
+          a[0]*b[1] + a[1]*b[0] + a[2]*b[3] - a[3]*b[2],
+          a[0]*b[2] - a[1]*b[3] + a[2]*b[0] + a[3]*b[1],
+          a[0]*b[3] + a[1]*b[2] - a[2]*b[1] + a[3]*b[0]];
+}
+function qInv(a) { return [a[0], -a[1], -a[2], -a[3]]; }
+function qNorm(a) { const m = Math.hypot(a[0], a[1], a[2], a[3]) || 1; return a.map((v) => v / m); }
+function qEje(x, y, z, grados) { const h = grados * Math.PI / 360, s = Math.sin(h); return [Math.cos(h), x * s, y * s, z * s]; }
+function qAngulo(a) { return 2 * Math.acos(Math.min(1, Math.abs(a[0]))) * 180 / Math.PI; }
+
+function pasoBotones(dt) {
+  if (I.giro || I.botones.size === 0) return;
+  const g = VEL_GRADOS_S * dt;
+  // Giros en ejes del mundo (vista): adelante = la parte de arriba se va hacia adelante (Rx+),
+  // derecha = la parte de arriba se va a la derecha (Rz-, Unity es de mano izquierda).
+  let r = [1, 0, 0, 0];
+  if (I.botones.has("adelante")) r = qMul(qEje(1, 0, 0, g), r);
+  if (I.botones.has("atras")) r = qMul(qEje(1, 0, 0, -g), r);
+  if (I.botones.has("derecha")) r = qMul(qEje(0, 0, 1, -g), r);
+  if (I.botones.has("izquierda")) r = qMul(qEje(0, 0, 1, g), r);
+  const nuevo = qNorm(qMul(r, I.q));
+  if (qAngulo(nuevo) <= LIMITE_GRADOS) I.q = nuevo;
+}
+
+// Giroscopio: orientación del celular relativa a la de referencia, en ejes de la pantalla
+// (x derecha, y arriba, z hacia el usuario; mano derecha) y pasada a Unity (z adelante; mano izquierda).
+function qDesdeEuler(alpha, beta, gamma) {   // W3C DeviceOrientation (Z-X'-Y'')
+  const d = Math.PI / 360, x = beta * d, y = gamma * d, z = alpha * d;
+  const cX = Math.cos(x), cY = Math.cos(y), cZ = Math.cos(z), sX = Math.sin(x), sY = Math.sin(y), sZ = Math.sin(z);
+  return [cX*cY*cZ - sX*sY*sZ, sX*cY*cZ - cX*sY*sZ, cX*sY*cZ + sX*cY*sZ, cX*cY*sZ + sX*sY*cZ];
+}
+function anguloPantalla() {
+  const a = (screen.orientation && typeof screen.orientation.angle === "number") ? screen.orientation.angle : (window.orientation || 0);
+  return ((a % 360) + 360) % 360;
+}
+function nuevaOrientacionCelular(qDispositivo) {
+  // Igual que DeviceOrientationControls de three.js: de ejes del aparato a ejes de la pantalla.
+  const qPantalla = qMul(qDispositivo, qEje(0, 0, 1, -anguloPantalla()));
+  if (!I.ref) I.ref = qPantalla;
+  const rel = qNorm(qMul(qInv(I.ref), qPantalla));
+  I.q = [rel[0], -rel[1], -rel[2], rel[3]];   // espejo en z: (w, -x, -y, z)
+  I.ultimo = Date.now();
+}
+function alOrientar(ev) {
+  if (ev.alpha === null || ev.beta === null || ev.gamma === null) return;
+  nuevaOrientacionCelular(qDesdeEuler(ev.alpha, ev.beta, ev.gamma));
+}
+async function prenderGiro() {
+  if (!window.isSecureContext) {
+    $("aviso").textContent = "GIRO necesita página segura. En Chrome (Android): chrome://flags › \"Insecure origins treated as secure\" › agregar " + location.origin + " › Relaunch. Mientras, usá las flechas.";
+    return false;
+  }
+  try {
+    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+      if (await DeviceOrientationEvent.requestPermission() !== "granted") throw new Error("permiso denegado");
+    }
+    I.ref = null; I.ultimo = 0;
+    if ("RelativeOrientationSensor" in window) {
+      try {
+        const s = new RelativeOrientationSensor({ frequency: 60, referenceFrame: "device" });
+        s.addEventListener("reading", () => { const v = s.quaternion; nuevaOrientacionCelular([v[3], v[0], v[1], v[2]]); });
+        s.addEventListener("error", () => { s.stop(); I.sensor = null; window.addEventListener("deviceorientation", alOrientar); });
+        s.start(); I.sensor = s;
+      } catch (e) { window.addEventListener("deviceorientation", alOrientar); }
+    } else window.addEventListener("deviceorientation", alOrientar);
+    setTimeout(() => {
+      if (!I.giro || I.ultimo) return;
+      I.giro = false; apagarGiro(); $("b-giro").classList.remove("activo");
+      $("aviso").textContent = "El celular no manda datos del giroscopio. Usá las flechas.";
+    }, 1500);
+    return true;
+  } catch (e) {
+    $("aviso").textContent = "No se pudo usar el giroscopio: " + e.message;
+    return false;
+  }
+}
+function apagarGiro() {
+  window.removeEventListener("deviceorientation", alOrientar);
+  if (I.sensor) { try { I.sensor.stop(); } catch (e) {} I.sensor = null; }
+}
+function recentrarInclinacion() {
+  // La app recalibra con la misma línea (campo calibrar): la torcha no salta.
+  I.q = [1, 0, 0, 0]; I.ref = null;
+}
+function pintarInclinacion() {
+  const a = qAngulo(I.q);
+  $("incl-lectura").textContent = !I.activa ? "sin inclinar" : (I.giro ? "giro · " : "") + a.toFixed(0) + "° desde el inicio";
+}
+let ultimoPaso = performance.now();
+setInterval(() => {
+  const ahora = performance.now();
+  pasoBotones(Math.min(0.1, (ahora - ultimoPaso) / 1000));
+  ultimoPaso = ahora;
+  pintarInclinacion();
+}, 20);
 
 async function enviar() {
   if (M.enviando) return;
@@ -268,7 +400,11 @@ function boton(t, alApretar, alSoltar) {
   t.addEventListener("contextmenu", (ev) => ev.preventDefault());
 }
 boton($("gatillo"), () => { M.gatillo = true; }, () => { M.gatillo = false; });
-document.querySelectorAll("[data-pulso]").forEach((t) => boton(t, () => { M.pulsos[t.dataset.pulso] = { desde: Date.now(), envios: 0 }; }));
+document.querySelectorAll("[data-pulso]").forEach((t) => boton(t, () => {
+  // RECENTRAR: la inclinación vuelve a cero en el MISMO paquete que pide calibrar (si no, la torcha salta).
+  if (t.dataset.pulso === "calibrar") recentrarInclinacion();
+  M.pulsos[t.dataset.pulso] = { desde: Date.now(), envios: 0 };
+}));
 document.querySelectorAll("[data-largo]").forEach((t) => {
   let reloj = null;
   boton(t, () => {
@@ -285,8 +421,25 @@ $("b-altura").addEventListener("pointerdown", (ev) => {
   enviar();
 });
 
+document.querySelectorAll("[data-incl]").forEach((t) => boton(t,
+  () => { if (I.giro) return; I.activa = true; I.botones.add(t.dataset.incl); },
+  () => { I.botones.delete(t.dataset.incl); }));
+$("b-giro").addEventListener("pointerdown", async (ev) => {
+  ev.preventDefault(); vibrar(12);
+  if (I.giro) { I.giro = false; apagarGiro(); $("b-giro").classList.remove("activo"); return; }
+  if (await prenderGiro()) {
+    I.giro = true; I.activa = true; I.botones.clear();
+    $("b-giro").classList.add("activo");
+    // Arranca desde la torcha actual: unos paquetes con imu=0 hacen que la app tome la próxima
+    // orientación como cero (sin recentrar el Cardboard, que haría el campo calibrar).
+    recentrarInclinacion();
+    I.pausaHasta = Date.now() + 150;
+  }
+});
+
 // Si la página pasa a segundo plano: soltar todo (la app además corta a los 0,35 s).
 function soltarTodo() {
+  I.botones.clear();
   M.gatillo = false; M.x = 0; M.y = 0; M.pulsos = {};
   document.querySelectorAll(".tecla.on").forEach((t) => { t.classList.remove("on"); t._dedo = null; });
   soltarPerilla();
