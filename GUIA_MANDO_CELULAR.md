@@ -62,11 +62,21 @@ Disposición en horizontal: la palanca bajo el pulgar izquierdo y el GATILLO baj
 | DESHACER | deshacer | Borra el último tramo (Z). |
 | BORRAR (mantener 0,9 s) | borrar | Borra toda la trayectoria (R). Con una pulsación corta no hace nada. |
 | VISTA | vista | Cambia el punto de vista. Equivale a ACERCAR largo del ESP32. |
-| RECENTRAR | calibrar | Recentra el Cardboard. Equivale a OK largo del ESP32. |
+| RECENTRAR | calibrar | Recentra el Cardboard y toma la inclinación actual como cero. Equivale a OK largo del ESP32. |
+| Inclinar ▲ ▼ (mantener) | imu + cuaternión | Inclina la torcha hacia adelante/atrás según la vista (ángulo de avance), a 35°/s, hasta 60°. |
+| Inclinar ◀ ▶ (mantener) | imu + cuaternión | Inclina la torcha a los lados (ángulo de trabajo). |
+| GIRO (interruptor, verde) | imu + cuaternión | La torcha copia la inclinación del celular, igual que la IMU del ESP32. Ver 4.1. |
 
 Las acciones (ACERCAR, OK, etc.) se mandan como un pulso de unos 180 ms y al menos 2 paquetes, igual que el firmware: así un paquete perdido no las borra. Unity actúa en el flanco de subida.
 
-**Sin IMU:** el celular B no orienta la torcha (en la línea CTL va `imu=0`). Los navegadores solo dan los sensores de orientación con HTTPS, y la app sirve HTTP. La orientación queda como con el teclado (la guía de costura fija los ángulos). Ver pendientes.
+### 4.1 Inclinación (IMU virtual)
+
+La línea CTL trae un cuaternión de IMU (`imu,qw,qx,qy,qz`, en ejes de Unity). La página arma ese cuaternión, así que Unity no cambió: `HandControllerInput.TryOrientation` toma como cero la orientación del primer paquete con `imu=1` (o la del momento de RECENTRAR) y le aplica a la torcha solo el giro desde ahí, sin saltos. Mientras no se toque ninguna flecha ni GIRO, la página manda `imu=0` y la orientación queda como antes (teclado y guía de costura).
+
+- **Flechas:** mientras se mantienen, giran el cuaternión en ejes de la vista: ▲ = Rx+, ▶ = Rz− (Unity es de mano izquierda).
+- **GIRO:** usa `RelativeOrientationSensor` (o `deviceorientation` si no está), lo pasa a ejes de la pantalla según `screen.orientation.angle` (como `DeviceOrientationControls` de three.js) y lo convierte a Unity espejando z: `(w, −x, −y, z)`. Se usa agarrado en horizontal. Inclinar la parte de arriba hacia adelante equivale a ▲; girarlo como un volante hacia la derecha equivale a ▶.
+- **Página segura:** los navegadores solo dan el giroscopio con HTTPS, y la app sirve HTTP. Para probar en **Android/Chrome**: abrir `chrome://flags`, buscar *Insecure origins treated as secure*, agregar la dirección exacta (por ejemplo `http://192.168.43.120:8080`), poner *Enabled* y tocar *Relaunch*. Si la IP de A cambia, hay que actualizarla ahí. En **iPhone** no hay forma sin HTTPS: usar las flechas. Si GIRO no recibe datos en 1,5 s, se apaga solo y muestra un aviso.
+
 
 ## 5. Seguridad y comportamiento ante fallas
 
@@ -83,7 +93,8 @@ Las acciones (ACERCAR, OK, etc.) se mandan como un pulso de unos 180 ms y al men
 | Compilación | **Comprobada** el 26/11 con el compilador de Unity 6000.5.10f1 (Roslyn de `Editor/Data/DotNetSdk`) contra las DLL del motor: runtime + Editor, 0 errores. **No** es una compilación dentro del Editor. |
 | Servidor + página de punta a punta | **Probado** fuera de Unity: el `.cs` real con stubs mínimos de UnityEngine y la página abierta en Chromium headless. Palanca, gatillo, los 6 pulsos, ALTURA, BORRAR corto (no borra) y largo (borra): llegaron las líneas CTL correctas, a ~22 por segundo. Se ve bien en horizontal y en vertical. |
 | Verificación *Mando Wi-Fi (UDP)* con la parte HTTP | **Escrita, no ejecutada.** Unity en modo batch dio "No valid Unity Editor license found" (hay que iniciar sesión en el Hub). Correrla desde el menú *FrankaVR › Verificacion › Mando Wi-Fi (UDP)*. |
-| Celular A real (build Android/Cardboard) + celular B real | **Pendiente.** No probado en dispositivos. |
+| Inclinación con flechas y GIRO (01/12) | **Implementado.** Probado en Chromium headless: ▲ da Rx+ ~35°/s, ▶ da Rz−, tope de 60°, RECENTRAR vuelve a cero en el mismo paquete que calibra, y la cuenta del giroscopio da el mismo sentido que las flechas. **GIRO no está probado en un celular real** (el sentido según `screen.orientation.angle` puede venir invertido: avisar y se corrige en `nuevaOrientacionCelular`). |
+| Celular A real (build Android/Cardboard) + celular B real | Palanca y botones probados por el usuario el 01/12 con Unity en la PC. Falta el build Android. |
 
 ## 7. Problemas comunes
 
@@ -93,6 +104,8 @@ Las acciones (ACERCAR, OK, etc.) se mandan como un pulso de unos 180 ms y al men
 | El HUD muestra `http://IP-DEL-CELULAR:8080` | La app no encontró su IPv4. Buscarla en Ajustes → Wi-Fi → red actual del celular A. |
 | "Conectado" pero el robot no se mueve | Mirar si arriba dice `Entrada: Mando`. Si dice `Guante BLE`, hay paquetes IMU del guante, que tienen prioridad. Revisar también que la práctica esté iniciada (OK sobre el botón del menú). |
 | Se corta a ratos | Wi-Fi débil o ahorro de energía del celular B. Mantener la pantalla encendida (subir el tiempo de bloqueo). |
+| GIRO dice "necesita página segura" | Falta el paso de `chrome://flags` (sección 4.1), o la dirección cargada ahí no coincide con la actual. |
+| La torcha se inclina al revés con GIRO | Avisar: hay que invertir el signo en `nuevaOrientacionCelular` de la página. Mientras, usar las flechas. |
 | Puerto 8080 ocupado (Editor) | Otro programa en la PC usa el 8080. Cambiar `Port` en el componente `PhoneControllerServer` (en Play) o en el código. |
 
 ## 8. Para quien siga (reglas)
@@ -103,5 +116,5 @@ Las acciones (ACERCAR, OK, etc.) se mandan como un pulso de unos 180 ms y al men
 - **Ideas pendientes (en orden de valor):**
   1. Probar en dos celulares reales y medir la latencia.
   2. Mostrar en la página el estado de la práctica (fase, puntos grabados): el servidor ya responde un JSON con `estado` en cada envío.
-  3. Orientar la torcha con el giroscopio del celular B: necesita HTTPS (certificado autofirmado), o una app nativa que mande la misma línea CTL por UDP al puerto 4211, cosa que `UdpControllerReceiver` ya acepta de cualquier IP.
+  3. GIRO sin tocar `chrome://flags`: servir HTTPS con un certificado autofirmado, o usar una app nativa que mande la misma línea CTL por UDP al puerto 4211 (`UdpControllerReceiver` ya la acepta de cualquier IP).
   4. QR en el HUD con la dirección (como `qr_hmi.png` del HMI de la CAVE).
