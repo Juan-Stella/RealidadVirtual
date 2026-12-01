@@ -682,20 +682,25 @@ public static class FrankaVRProjectChecks
         Require(!hand.Connected, "El timeout no libera el mando celular");
         Debug.Log("[Mando celular] paquetes HTTP=" + (phone.Packets - before) + " url=" + phone.Url);
 
-        // Pivote: inclinar 20 grados con la IMU virtual del celular; la punta deberia quedarse en su lugar.
-        Vector3 pivot = torch.ArcOriginPosition;
-        float drift = 0f;
+        // Pivote: con la punta ya quieta, inclinar 20 grados con la IMU virtual del celular.
+        // La punta deberia quedarse en su lugar (medido el 01/12: ~7 mm de maximo con el ritmo de giro).
         string level = Ctl(0f, 0f, "0,0,0,0,0,0,0,0,0", true, Quaternion.identity).Trim();
         string tilted = Ctl(0f, 0f, "0,0,0,0,0,0,0,0,0", true, Quaternion.Euler(20f, 0f, 0f)).Trim();
-        for (float t0 = Time.unscaledTime, next = 0f; Time.unscaledTime - t0 < 3.5f;)
+        for (float t0 = Time.unscaledTime, next = 0f; Time.unscaledTime - t0 < 2.5f;)
+        { if (Time.unscaledTime >= next) { next = Time.unscaledTime + 0.04f; HttpRequest(phone.Port, "POST", "/mando", level); } yield return null; }
+        Vector3 pivot = torch.ArcOriginPosition, dir0 = torch.PointingDir;
+        float drift = 0f;
+        for (float t0 = Time.unscaledTime, next = 0f; Time.unscaledTime - t0 < 3f;)
         {
-            if (Time.unscaledTime >= next) { next = Time.unscaledTime + 0.04f; HttpRequest(phone.Port, "POST", "/mando", Time.unscaledTime - t0 < 0.5f ? level : tilted); }
-            if (Time.unscaledTime - t0 >= 0.5f) drift = Mathf.Max(drift, Vector3.Distance(torch.ArcOriginPosition, pivot));
+            if (Time.unscaledTime >= next) { next = Time.unscaledTime + 0.04f; HttpRequest(phone.Port, "POST", "/mando", tilted); }
+            drift = Mathf.Max(drift, Vector3.Distance(torch.ArcOriginPosition, pivot));
             yield return null;
         }
-        Debug.Log("[Mando celular] pivote: giro " + Vector3.Angle(Vector3.down, torch.PointingDir).ToString("0") +
-            " grados, punta se movio max " + (drift * 1000f).ToString("0.0") + " mm, al final " +
-            (Vector3.Distance(torch.ArcOriginPosition, pivot) * 1000f).ToString("0.0") + " mm");
+        float tiltDeg = Vector3.Angle(dir0, torch.PointingDir);
+        Debug.Log("[Mando celular] pivote: giro " + tiltDeg.ToString("0.0") + " grados, punta se movio max " + (drift * 1000f).ToString("0.0") +
+            " mm, al final " + (Vector3.Distance(torch.ArcOriginPosition, pivot) * 1000f).ToString("0.0") + " mm");
+        Require(tiltDeg > 8f, "La IMU del celular no inclina la torcha: " + tiltDeg.ToString("0.0") + " grados");
+        Require(drift < 0.012f, "Al inclinar, la punta se corre " + (drift * 1000f).ToString("0.0") + " mm (no pivota sobre la punta)");
 
         // RECENTRAR: vuelta a la pose inicial del juego.
         Require(task.TipStart != null, "Falta TipStart en WeldingTaskManager");

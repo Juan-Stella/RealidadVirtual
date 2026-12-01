@@ -68,6 +68,12 @@ namespace FrankaVR.Welding
         public float AssistedArcGap = 0.00325f;
         public float MaximumManualLead = 0.025f;
         public float ApproachSpeed = 0.08f;
+        [Tooltip("Giro maximo de la torcha (grados/s) al inclinarla a mano. 0 = sin limite (la punta se corre mas).")]
+        public float MaxTurnRateDeg = 60f;
+        [Tooltip("El giro se frena si el TCP se atrasa mas que esto (m): asi la punta queda quieta al inclinar.")]
+        public float TurnPacePositionTolerance = 0.015f;
+        [Tooltip("El giro se frena si la orientacion se atrasa mas que esto (grados).")]
+        public float TurnPaceAngleTolerance = 5f;
 
         [Header("Soldadura sobre la costura (teclado)")]
         [Tooltip("Con Espacio cerca de la costura, las teclas avanzan/desplazan sobre la junta.")]
@@ -118,8 +124,9 @@ namespace FrankaVR.Welding
         bool _hasHome;
         public bool ReturningHome => _homeStage >= 0;
         // Pivote sobre la punta mientras se gira la torcha.
-        Vector3 _lastAxis;
+        Vector3 _lastAxis, _slewAxis;
         float _pivotHold;
+        const float MinTurnPace = 0.2f;
         float _approachTime;
         readonly RaycastHit[] _motionHits = new RaycastHit[32];
         readonly Collider[] _nearSurfaces = new Collider[32];
@@ -534,6 +541,20 @@ namespace FrankaVR.Welding
             // inclinacion PEDIDA y no con la actual: el brazo se acomoda alrededor de la punta quieta.
             // Medio segundo despues de dejar de girar se vuelve a la geometria real, que es exacta
             // aunque la IK no llegue del todo al angulo.
+            // El brazo fisico tarda en trasladar la muneca: si el giro va mas rapido que el brazo, la punta
+            // se corre. Fuera de aproximacion/programa/inicio, el giro pedido avanza solo mientras el brazo
+            // lo sigue (como el programa). Medido en el Editor con 14 grados: la punta se corria 13 mm en
+            // 0,8 s; con este ritmo, 7 mm en 1,7 s. Con un minimo de velocidad para no congelarse.
+            if (MaxTurnRateDeg > 0f && !Approaching && !playing && !ReturningHome)
+            {
+                if (_slewAxis.sqrMagnitude < 0.5f) _slewAxis = Ik.ToolAxisWorld();
+                float pace = Mathf.Clamp01((TurnPacePositionTolerance - Ik.ErrorMeters) / TurnPacePositionTolerance) *
+                             Mathf.Clamp01((TurnPaceAngleTolerance - Ik.ErrorDegrees) / TurnPaceAngleTolerance);
+                pace = Mathf.Max(MinTurnPace, pace);
+                _slewAxis = Vector3.RotateTowards(_slewAxis, axis, MaxTurnRateDeg * pace * Mathf.Deg2Rad * dt, 0f).normalized;
+                axis = _slewAxis;
+            }
+            else _slewAxis = axis;
             _pivotHold = Vector3.Angle(axis, _lastAxis) > 0.05f ? 0.5f : Mathf.Max(0f, _pivotHold - dt);
             _lastAxis = axis;
             if (_pivotHold > 0f)
