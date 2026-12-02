@@ -28,6 +28,7 @@ MandoCelular.html  --POST /mando-->  PhoneControllerServer (HTTP, puerto 8080)
 | Archivo | Qué es |
 |---|---|
 | `Assets/FrankaVR/Input/PhoneControllerServer.cs` | Servidor HTTP (TcpListener, sin paquetes externos). Encola las líneas y las pasa al puente en `Update`. Publica `PhoneControllerServer.CurrentUrl`. |
+| `Assets/FrankaVR/Input/Resources/MandoCelularCert.bytes` | Certificado autofirmado (PFX) para servir la página también por HTTPS en el 8443 (GIRO). Es solo de prueba para la red local, no es un secreto. |
 | `Assets/FrankaVR/Input/Resources/MandoCelular.html` | La página del mando: HTML/CSS/JS en un solo archivo, sin librerías. Se carga como `TextAsset` con `Resources.Load("MandoCelular")`. |
 | `Assets/Input/GlovePacketBridge.cs` | En `Awake` agrega `PhoneControllerServer` junto a `UdpControllerReceiver` (una línea). No hace falta tocar la escena. |
 | `Assets/FrankaVR/V6/VR/VRTrainingHUDV6.cs` | Fuera de la práctica, el HUD muestra "Mando celular: abrí http://IP:8080 en el otro celular" (mientras no haya un mando conectado). |
@@ -45,7 +46,7 @@ MandoCelular.html  --POST /mando-->  PhoneControllerServer (HTTP, puerto 8080)
 1. Abrir la app en el celular A (o Play en el Editor). Antes de ponerlo en el visor, leer en el HUD la dirección, por ejemplo `http://192.168.43.120:8080`. También queda en el log: `[Mando celular] Abrir en el otro celular: ...`.
 2. En el celular B, abrir esa dirección **escribiendo `http://`** en Chrome o Safari.
 3. Tocar **Pantalla completa** (en Android además fija la orientación horizontal). Arriba tiene que decir **"Conectado · Entrada: Mando"** en verde.
-4. Poner el celular A en el Cardboard. Al terminar, el operario mira hacia adelante y toca **RECENTRAR**.
+4. Poner el celular A en el Cardboard. Al terminar, el operario mira hacia adelante y toca **RECENTRAR** (el robot también vuelve a la pose inicial).
 
 ## 4. Controles
 
@@ -62,7 +63,7 @@ Disposición en horizontal: la palanca bajo el pulgar izquierdo y el GATILLO baj
 | DESHACER | deshacer | Borra el último tramo (Z). |
 | BORRAR (mantener 0,9 s) | borrar | Borra toda la trayectoria (R). Con una pulsación corta no hace nada. |
 | VISTA | vista | Cambia el punto de vista. Equivale a ACERCAR largo del ESP32. |
-| RECENTRAR | calibrar | Recentra el Cardboard y toma la inclinación actual como cero. Equivale a OK largo del ESP32. |
+| RECENTRAR | calibrar + `POST /inicio` | El robot **vuelve a la pose inicial del juego** (punta en `TipStart`, torcha vertical): sube 5 cm, se traslada en alto y baja, como ACERCAR. Mover la palanca o apretar el gatillo corta la vuelta. Además recentra el Cardboard y toma la inclinación actual como cero (lo mismo que OK largo del ESP32). |
 | Inclinar ▲ ▼ (mantener) | imu + cuaternión | Inclina la torcha hacia adelante/atrás según la vista (ángulo de avance), a 35°/s, hasta 60°. |
 | Inclinar ◀ ▶ (mantener) | imu + cuaternión | Inclina la torcha a los lados (ángulo de trabajo). |
 | GIRO (interruptor, verde) | imu + cuaternión | La torcha copia la inclinación del celular, igual que la IMU del ESP32. Ver 4.1. |
@@ -74,9 +75,35 @@ Las acciones (ACERCAR, OK, etc.) se mandan como un pulso de unos 180 ms y al men
 La línea CTL trae un cuaternión de IMU (`imu,qw,qx,qy,qz`, en ejes de Unity). La página arma ese cuaternión, así que Unity no cambió: `HandControllerInput.TryOrientation` toma como cero la orientación del primer paquete con `imu=1` (o la del momento de RECENTRAR) y le aplica a la torcha solo el giro desde ahí, sin saltos. Mientras no se toque ninguna flecha ni GIRO, la página manda `imu=0` y la orientación queda como antes (teclado y guía de costura).
 
 - **Flechas:** mientras se mantienen, giran el cuaternión en ejes de la vista: ▲ = Rx+, ▶ = Rz− (Unity es de mano izquierda).
-- **GIRO:** usa `RelativeOrientationSensor` (o `deviceorientation` si no está), lo pasa a ejes de la pantalla según `screen.orientation.angle` (como `DeviceOrientationControls` de three.js) y lo convierte a Unity espejando z: `(w, −x, −y, z)`. Se usa agarrado en horizontal. Inclinar la parte de arriba hacia adelante equivale a ▲; girarlo como un volante hacia la derecha equivale a ▶.
-- **Página segura:** los navegadores solo dan el giroscopio con HTTPS, y la app sirve HTTP. Para probar en **Android/Chrome**: abrir `chrome://flags`, buscar *Insecure origins treated as secure*, agregar la dirección exacta (por ejemplo `http://192.168.43.120:8080`), poner *Enabled* y tocar *Relaunch*. Si la IP de A cambia, hay que actualizarla ahí. En **iPhone** no hay forma sin HTTPS: usar las flechas. Si GIRO no recibe datos en 1,5 s, se apaga solo y muestra un aviso.
+- **GIRO:** usa `RelativeOrientationSensor` (o `deviceorientation` si no está), lo pasa a ejes de la pantalla según `screen.orientation.angle` (como `DeviceOrientationControls` de three.js) y lo convierte a Unity espejando z: `(w, −x, −y, z)`. Se usa con el celular **parado en horizontal** (pantalla hacia el usuario). Inclinar la parte de arriba hacia adelante = ▲; girarlo como un volante hacia la derecha = ▶. (El 01/12 se probó detectar el celular acostado; se volvió atrás a pedido del usuario.)
+- **Página segura (HTTPS):** los navegadores solo dan el giroscopio en páginas seguras. Por eso la app sirve la misma página también en **`https://IP:8443`**, con un certificado propio autofirmado (`Resources/MandoCelularCert.bytes`, contraseña `frankavr`, vence el 02/01/2028). Si se toca GIRO en la versión `http://`, la página muestra el enlace a la segura. La primera vez el navegador avisa que la conexión "no es privada":
+  - **iPhone (Safari):** *Mostrar detalles* › *visitar este sitio web* › confirmar. Después, al tocar GIRO, Safari pide permiso para "movimiento y orientación": *Permitir*.
+  - **Android (Chrome):** *Configuración avanzada* › *Acceder a … (sitio no seguro)*.
+  - Alternativa solo para Android, sin HTTPS: `chrome://flags` › *Insecure origins treated as secure* › agregar `http://IP:8080` › *Relaunch*.
+  - Si GIRO no recibe datos en 1,5 s, se apaga solo y muestra un aviso.
+  - Para regenerar el certificado (Git Bash): `openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 397 -subj "/CN=FrankaVR Mando Celular" -addext "subjectAltName=DNS:frankavr.local" -addext "extendedKeyUsage=serverAuth"` y después `openssl pkcs12 -export -in cert.pem -inkey key.pem -out MandoCelularCert.bytes -passout pass:frankavr -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1`. iOS rechaza certificados de más de 825 días, y Mono necesita el PFX en 3DES.
 
+
+### 4.2 Giro sobre la punta
+
+Al inclinar la torcha (flechas, GIRO, IMU del ESP32 o I/K/J/L), la punta se queda en su lugar y el brazo se acomoda alrededor. Todo está en `WeldingTeleopController.ApplyMotion`; no se tocaron la IK, ni `PandaIK.endEffector`, ni la deposición.
+
+1. **Pivote:** mientras cambia el eje pedido (y medio segundo después), el objetivo del TCP se calcula con la inclinación **pedida**: `FromToRotation(Ik.ToolAxisWorld(), axis) * offset`. Después vuelve a la geometría real, que es exacta aunque la IK no llegue al ángulo.
+2. **Ritmo de giro:** el brazo físico tarda en trasladar la muñeca. Por eso, fuera de aproximación, programa y vuelta al inicio, el eje pedido avanza a lo sumo a `MaxTurnRateDeg` (60 °/s), multiplicado por un factor que baja cuando la IK se atrasa (`TurnPacePositionTolerance` 15 mm, `TurnPaceAngleTolerance` 5°), con un mínimo de 0,2 para no congelarse.
+
+Medido en el Editor el 01/12 (inclinar ~14° con la IMU del celular y la punta quieta antes; la torcha mide 177 mm desde el TCP):
+
+| Variante | Tiempo hasta 90 % del giro | Desvío máx. de la punta | Final |
+|---|---|---|---|
+| Original | 0,8 s | 21–22 mm | 2,5 mm |
+| Solo pivote | 0,8 s | 13 mm | 2,4 mm |
+| Pivote + aviso de velocidad a la IK | — | 16–19 mm | 2,3 mm |
+| Más peso a la orientación durante el giro (0,6–1) | 0,4–0,5 s | 21–26 mm | 2,1 mm |
+| Menos peso (0,1–0,15) | 1,1–1,2 s | 18–29 mm | 2,6 mm |
+| **Pivote + ritmo 15 mm / 5° (elegido)** | 1,7 s | **7–8,5 mm** | 2,6 mm |
+| Pivote + ritmo 10 mm | 2,0 s | 5,5 mm | 3 mm |
+
+Para que la punta se corra menos, hay que girar más lento (bajar `MaxTurnRateDeg` o las tolerancias en el Inspector). La verificación *Mando Wi-Fi (UDP)* exige menos de 12 mm.
 
 ## 5. Seguridad y comportamiento ante fallas
 
@@ -104,6 +131,9 @@ La línea CTL trae un cuaternión de IMU (`imu,qw,qx,qy,qz`, en ejes de Unity). 
 | Celular como mando + Unity en PC | Renzo documentó el 01/12 que el usuario probó palanca y botones con Unity en la PC. Esto no equivale a una prueba con dos celulares. |
 | Celular A real (build Android/Cardboard) + celular B real | **Pendiente** para esta versión del mando; falta validar el build Android y el giroscopio en dispositivos. |
 | Integración en Juan (01/12, Codex) | **PASS en Unity 6000.5.10f1**, `RunHandControllerBatch`, salida 0: 840 paquetes UDP y 21 peticiones HTTP, con las protecciones de Juan y la página de Renzo combinadas. También pasó una prueba del JavaScript real en Node con DOM simulado: CTL de 17 campos, inclinación de 35°/s, límite de 60°, recentrado, liberación de botones y pausa de envíos en segundo plano. No se probaron sensores físicos ni se generó un APK nuevo. Log local: `Verificacion/Unity_sync_20261201_mando.log`. |
+| HTTPS en 8443 (01/12) | **Implementado.** Abre dentro del Editor de Unity (log `Version segura`). Probado fuera de Unity (.NET 8): TLS 1.2, página y POST de CTL por HTTPS; en Chromium la versión segura es contexto seguro y GIRO llega a pedir el sensor. Compila contra Unity. **No probado dentro de Unity** (Mono/UnityTLS en el Editor, IL2CPP en Android) ni con un iPhone real. Si falla, el log dice `[Mando celular] Certificado HTTPS invalido` o `No se pudo abrir el puerto HTTPS`, y el HTTP sigue andando. |
+| Giro sobre la punta con ritmo, RECENTRAR = inicio, GIRO parado (01/12) | **Probado en el Editor** (Unity en modo batch, copia del proyecto): verificación *Mando Wi-Fi (UDP)* = PASS. Pivote: 13,5° con 8,5 mm máx. y 2,6 mm final; RECENTRAR deja la punta a 4,2 mm de `TipStart`, con la torcha vertical; HTTPS 8443 abre en el Editor (Mono). Falta probarlo en el celular. |
+| Celular A real (build Android/Cardboard) + celular B real | Palanca y botones probados por el usuario el 01/12 con Unity en la PC. Falta el build Android. |
 
 ## 7. Problemas comunes
 
@@ -116,6 +146,9 @@ La línea CTL trae un cuaternión de IMU (`imu,qw,qx,qy,qz`, en ejes de Unity). 
 | "Rechazado: el mando ESP32 tiene el control" | El ESP32 está prendido y mandando. Apagarlo, o esperar 1 s sin que mande. |
 | Con el mando ESP32 | El ESP32 arma su propia red (`FrankaVR-Mando`). Para usar los dos, el celular B también se conecta a esa red; igual manda uno solo a la vez. |
 | GIRO dice "necesita página segura" | Falta el paso de `chrome://flags` (sección 4.1), o la dirección cargada ahí no coincide con la actual. |
+| GIRO dice "necesita la versión segura" | Tocar el enlace `https://…:8443` y aceptar el aviso del certificado (sección 4.1). |
+| La versión `https://…:8443` no abre en la PC | Revisar que exista la regla de firewall del Editor de Unity para redes privadas, o agregar el 8443 a la regla del 8080. |
+| Un celular no llega a la PC en el Wi-Fi de la facultad ("INGENIERIA …") | La red aísla a los clientes entre sí. Usar la zona Wi-Fi del celular y marcar esa red como privada en la PC. |
 | La torcha se inclina al revés con GIRO | Avisar: hay que invertir el signo en `nuevaOrientacionCelular` de la página. Mientras, usar las flechas. |
 | Puerto 8080 ocupado (Editor) | Otro programa en la PC usa el 8080. Cambiar `Port` en el componente `PhoneControllerServer` (en Play) o en el código. |
 
@@ -127,5 +160,5 @@ La línea CTL trae un cuaternión de IMU (`imu,qw,qx,qy,qz`, en ejes de Unity). 
 - **Ideas pendientes (en orden de valor):**
   1. Probar en dos celulares reales y medir la latencia.
   2. Mostrar en la página el estado de la práctica (fase, puntos grabados): el servidor ya responde un JSON con `estado` en cada envío.
-  3. GIRO sin tocar `chrome://flags`: servir HTTPS con un certificado autofirmado, o usar una app nativa que mande la misma línea CTL por UDP al puerto 4211 (`UdpControllerReceiver` ya la acepta de cualquier IP).
+  3. GIRO sin aviso de certificado: instalar una CA propia en los celulares, o usar una app nativa que mande la misma línea CTL por UDP al puerto 4211 (`UdpControllerReceiver` ya la acepta de cualquier IP).
   4. QR en el HUD con la dirección (como `qr_hmi.png` del HMI de la CAVE).

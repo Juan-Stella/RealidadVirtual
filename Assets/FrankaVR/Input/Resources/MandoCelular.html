@@ -150,7 +150,7 @@
     <div class="extra">
       <button class="tecla" type="button" id="b-altura">ALTURA<small>palanca ↕</small></button>
       <button class="tecla" type="button" id="b-vista" data-pulso="vista">VISTA</button>
-      <button class="tecla" type="button" id="b-calibrar" data-pulso="calibrar">RECENTRAR</button>
+      <button class="tecla" type="button" id="b-calibrar" data-pulso="calibrar">RECENTRAR<small>volver al inicio</small></button>
       <button class="tecla" type="button" id="b-borrar" data-largo="borrar">BORRAR<small>mantener</small><span class="carga"></span></button>
     </div>
   </div>
@@ -168,9 +168,9 @@
     <tr><td>DESHACER</td><td>Borra el último tramo grabado.</td></tr>
     <tr><td>BORRAR</td><td>Mantener 1 s: borra toda la trayectoria.</td></tr>
     <tr><td>VISTA</td><td>Cambia el punto de vista.</td></tr>
-    <tr><td>RECENTRAR</td><td>Recentra la vista del Cardboard hacia donde mira el operario. También toma la inclinación actual como punto de partida.</td></tr>
+    <tr><td>RECENTRAR</td><td>El robot vuelve a la posición inicial del juego con la torcha vertical (sube, se traslada en alto y baja). También recentra la vista del Cardboard y toma la inclinación actual del celular como cero. Mover la palanca o el gatillo corta la vuelta.</td></tr>
     <tr><td>Inclinar ▲▼◀▶</td><td>Mantener: la torcha se inclina hacia adelante/atrás (ángulo de avance) o a los lados (ángulo de trabajo), según la vista.</td></tr>
-    <tr><td>GIRO</td><td>La torcha copia la inclinación del celular (agarrado en horizontal). Necesita página segura: en Android, Chrome › chrome://flags › "Insecure origins treated as secure" › agregar esta dirección › Relaunch.</td></tr>
+    <tr><td>GIRO</td><td>La torcha copia la inclinación del celular, agarrado parado en horizontal (pantalla hacia vos). Inclinar la parte de arriba hacia adelante = ▲; girarlo como un volante hacia la derecha = ▶. Necesita la versión segura (https://…:8443).</td></tr>
   </table>
   <p>Este celular y el de los lentes tienen que estar en la misma red Wi-Fi (o uno compartiendo internet al otro). Si se cierra o apaga esta página, el robot suelta el gatillo y se queda quieto en 0,35 s.</p>
   <button type="button" class="etiqueta" id="b-cerrar-ayuda">Cerrar</button>
@@ -257,7 +257,9 @@ function nuevaOrientacionCelular(qDispositivo) {
   const qPantalla = qMul(qDispositivo, qEje(0, 0, 1, -anguloPantalla()));
   if (!I.ref) I.ref = qPantalla;
   const rel = qNorm(qMul(qInv(I.ref), qPantalla));
-  I.q = [rel[0], -rel[1], -rel[2], rel[3]];   // espejo en z: (w, -x, -y, z)
+  // Celular parado (pantalla hacia el usuario): pantalla x derecha, y arriba, z hacia el usuario
+  // -> Unity (x derecha, y arriba, z adelante; mano izquierda): espejo en z (w, -x, -y, z).
+  I.q = [rel[0], -rel[1], -rel[2], rel[3]];
   I.ultimo = Date.now();
 }
 function alOrientar(ev) {
@@ -266,7 +268,11 @@ function alOrientar(ev) {
 }
 async function prenderGiro() {
   if (!window.isSecureContext) {
-    $("aviso").textContent = "GIRO necesita página segura. En Chrome (Android): chrome://flags › \"Insecure origins treated as secure\" › agregar " + location.origin + " › Relaunch. Mientras, usá las flechas.";
+    // La app sirve la misma página por HTTPS (certificado propio): el navegador avisa una vez y se acepta.
+    const puerto = M.https || 8443;
+    const segura = "https://" + location.hostname + ":" + puerto + "/";
+    $("aviso").innerHTML = "GIRO necesita la versión segura: <a style='color:var(--azul)' href='" + segura + "'>" + segura +
+      "</a>. El navegador avisa que «no es privada»: tocá <b>Mostrar detalles › visitar este sitio web</b> (iPhone) o <b>Configuración avanzada › Acceder</b> (Android).";
     return false;
   }
   try {
@@ -324,6 +330,7 @@ async function enviar() {
     M.ultimoOk = Date.now();
     M.motivo = d.ok ? "" : (d.motivo || "rechazado");
     M.estado = d.estado || "";
+    M.https = d.https || 0;
   } catch (e) { /* se reintenta en el próximo envío */ }
   clearTimeout(reloj);
   M.enviando = false;
@@ -402,7 +409,11 @@ function boton(t, alApretar, alSoltar) {
 boton($("gatillo"), () => { M.gatillo = true; }, () => { M.gatillo = false; });
 document.querySelectorAll("[data-pulso]").forEach((t) => boton(t, () => {
   // RECENTRAR: la inclinación vuelve a cero en el MISMO paquete que pide calibrar (si no, la torcha salta).
-  if (t.dataset.pulso === "calibrar") recentrarInclinacion();
+  if (t.dataset.pulso === "calibrar") {
+    recentrarInclinacion();
+    // Además el robot vuelve a la pose inicial del juego (sube, traslada en alto y baja).
+    fetch("/inicio", { method: "POST", cache: "no-store" }).catch(() => {});
+  }
   M.pulsos[t.dataset.pulso] = { desde: Date.now(), envios: 0 };
 }));
 document.querySelectorAll("[data-largo]").forEach((t) => {
@@ -424,7 +435,9 @@ $("b-altura").addEventListener("pointerdown", (ev) => {
 document.querySelectorAll("[data-incl]").forEach((t) => boton(t,
   () => { if (I.giro) return; I.activa = true; I.botones.add(t.dataset.incl); },
   () => { I.botones.delete(t.dataset.incl); }));
-$("b-giro").addEventListener("pointerdown", async (ev) => {
+// "click" y no "pointerdown": Safari (iPhone) solo deja pedir el permiso del giroscopio en un toque completo.
+$("b-giro").addEventListener("pointerdown", (ev) => ev.preventDefault());
+$("b-giro").addEventListener("click", async (ev) => {
   ev.preventDefault(); vibrar(12);
   if (I.giro) { I.giro = false; apagarGiro(); $("b-giro").classList.remove("activo"); return; }
   if (await prenderGiro()) {
