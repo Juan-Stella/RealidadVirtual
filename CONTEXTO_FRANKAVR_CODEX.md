@@ -104,3 +104,41 @@
 ## 8. Próxima tarea sugerida
 
 **Primero una auditoría sin modificar archivos:** inspeccionar el proyecto Unity local, encontrar scripts realmente en uso, duplicados y componentes de UI activos en escena, dependencias Cardboard/BLE, errores potenciales y riesgos previos. Proponer un plan mínimo de estabilización con prioridad al examen del 26 de octubre. Después, aplicar cambios en el repo, pequeños y verificables, mostrando diffs y pidiendo pruebas de Unity cuando sean necesarias.
+
+## 9. Movimiento: lo medido el 02/12/2026 (no repetir los callejones sin salida)
+
+Todo esto sale de las verificaciones del repo (`FrankaVR > Verificacion`), no de criterio.
+Baseline de esa maquina antes de tocar nada: crucero 148 mm/s, punta se corre 9,5 mm al
+inclinar 20 grados. Despues: 199 mm/s y 9,2 mm, con las seis verificaciones en PASS.
+
+Lo que SI funciono:
+
+- `positionGain` 8 -> 12 en `PandaIK`. Es lo que sostiene el pivote sobre la punta: al
+  inclinar, la muneca tiene que recorrer un arco de radio igual al largo de la varilla, y
+  con ganancia baja el TCP se atrasa y la punta se va. Tambien dejo el brazo quieto antes
+  (0,40 -> 0,33 s) sin sobrepaso ni rebotes.
+- `MoveSpeed` 0.3 -> 0.4 y `MaximumManualLead` 0.025 -> 0.05: toda la ganancia de velocidad
+  de traslado viene de aca.
+- Limite ESFERICO de alcance (`MaxBaseReach` 0.85). El cilindro de radio solo limitaba en
+  horizontal: 0,75 de radio con 0,6 de alto da 0,96 m, fuera del alcance real, y el brazo se
+  estiraba hasta la singularidad de codo y quedaba trabado.
+- Al trabarse, RESBALAR: se descarta solo la componente que choca. Si no sobra nada
+  tangencial (empuja justo contra el tope) hay que frenar y avisar igual que antes: lo exige
+  la verificacion "Control de punta".
+- Desactivar `FKRobot` (del URDF Importer) en la escena: lanzaba NullReferenceException en
+  cada paso de fisica, 999+ por sesion de Play. No lo usa ningun script y sin parametros DH
+  no hace nada.
+- `CardboardRecenterProxy` ahora no llama a la API sin visor XR andando: en el Editor el
+  plugin registra un error y las verificaciones lo cuentan como FALLO.
+
+Lo que NO funciono (probado y medido, no suponer lo contrario):
+
+- Sacar el termino de ANGULO del ritmo de giro: la punta pasa a correrse 16,1 mm (tope 12).
+  Con el electrodo largo, cada grado de atraso del angulo corre la punta el largo de la
+  varilla. El giro TIENE que esperar al angulo.
+- Bajar el peso de la orientacion en el solver mientras se GIRA: mismo efecto. Esa prioridad
+  sirve solo mientras se TRASLADA.
+- Usar solo la geometria real al girar a mano (sacar la correccion de pivote de `_pivotHold`):
+  empeora de 12,4 a 19,9 mm. La correccion es la que sostiene la punta.
+- Aflojar el anti-windup (`maxLeadDegrees` 2 -> 4) y subir `speedFactor` a 0.55: no aportan
+  velocidad (esa viene de MoveSpeed) y descoordinan el pivote.
