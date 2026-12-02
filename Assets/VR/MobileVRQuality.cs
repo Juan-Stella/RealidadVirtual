@@ -14,7 +14,17 @@ public class MobileVRQuality : MonoBehaviour
     public float EyeRenderScale = 1.25f;
     [Tooltip("Antialias (MSAA) en el celular: bordes del robot y de los paneles mas limpios.")]
     public int AntiAliasing = 4;
-    bool _eyeScaleApplied;
+    [Tooltip("NITIDEZ ADAPTATIVA. Mantener los FPS es lo que evita el mareo, mas que la resolucion. " +
+             "Si el celular no llega a TargetFps, se baja la escala de ojo de a poco (sin tocar el " +
+             "entorno ni las luces) y se vuelve a subir cuando sobra GPU.")]
+    public bool AdaptiveEyeScale = true;
+    [Tooltip("Piso de la escala de ojo cuando falta GPU.")]
+    public float MinEyeRenderScale = 0.9f;
+    [Header("Estado (solo lectura)")]
+    public float CurrentEyeScale;
+    public float SmoothedFps;
+    float _eyeScale;
+    float _checkTime;
 
     void Awake()
     {
@@ -49,8 +59,8 @@ public class MobileVRQuality : MonoBehaviour
 
     void Update()
     {
+        UpdateEyeRenderScale();
 #if UNITY_ANDROID && !UNITY_EDITOR
-        if (!_eyeScaleApplied) ApplyEyeRenderScale();
         if (Google.XR.Cardboard.Api.IsGearButtonPressed) Google.XR.Cardboard.Api.ScanDeviceParams();
         if (Google.XR.Cardboard.Api.IsCloseButtonPressed) Application.Quit();
         if (Google.XR.Cardboard.Api.IsTriggerHeldPressed) Google.XR.Cardboard.Api.Recenter();
@@ -59,18 +69,43 @@ public class MobileVRQuality : MonoBehaviour
 #endif
     }
 
-#if UNITY_ANDROID && !UNITY_EDITOR
     // La pantalla XR aparece cuando el loader de Cardboard termina: se reintenta hasta encontrarla.
-    void ApplyEyeRenderScale()
+    // Fuera de XR (Editor en PC) no hay pantallas y esto no hace nada.
+    static readonly System.Collections.Generic.List<UnityEngine.XR.XRDisplaySubsystem> _displays =
+        new System.Collections.Generic.List<UnityEngine.XR.XRDisplaySubsystem>();
+
+    void UpdateEyeRenderScale()
     {
-        var displays = new System.Collections.Generic.List<UnityEngine.XR.XRDisplaySubsystem>();
-        SubsystemManager.GetSubsystems(displays);
-        foreach (UnityEngine.XR.XRDisplaySubsystem display in displays)
+        float dt = Time.unscaledDeltaTime;
+        if (dt > 1e-5f)
+            SmoothedFps = SmoothedFps <= 0f ? 1f / dt : Mathf.Lerp(SmoothedFps, 1f / dt, 1f - Mathf.Exp(-dt / 0.5f));
+
+        _displays.Clear();
+        SubsystemManager.GetSubsystems(_displays);
+        bool running = false;
+        for (int i = 0; i < _displays.Count; i++) if (_displays[i].running) { running = true; break; }
+        if (!running) { _checkTime = 0f; return; }
+
+        float top = Mathf.Max(0.5f, EyeRenderScale);
+        float floor = Mathf.Clamp(MinEyeRenderScale, 0.5f, top);
+        if (_eyeScale <= 0f) _eyeScale = top;
+
+        // Se revisa cada 2 s: no hay que reaccionar a un cuadro lento aislado (una carga, el GC).
+        _checkTime += dt;
+        if (AdaptiveEyeScale && _checkTime > 2f)
         {
-            if (!display.running) continue;
-            display.scaleOfAllRenderTargets = EyeRenderScale;
-            _eyeScaleApplied = true;
+            _checkTime = 0f;
+            float goal = Mathf.Max(30, TargetFps);
+            if (SmoothedFps < goal * 0.85f) _eyeScale = Mathf.Max(floor, _eyeScale - 0.1f);
+            else if (SmoothedFps > goal * 0.97f) _eyeScale = Mathf.Min(top, _eyeScale + 0.05f);
+        }
+        if (!AdaptiveEyeScale) _eyeScale = top;
+
+        if (!Mathf.Approximately(CurrentEyeScale, _eyeScale))
+        {
+            CurrentEyeScale = _eyeScale;
+            for (int i = 0; i < _displays.Count; i++)
+                if (_displays[i].running) _displays[i].scaleOfAllRenderTargets = _eyeScale;
         }
     }
-#endif
 }

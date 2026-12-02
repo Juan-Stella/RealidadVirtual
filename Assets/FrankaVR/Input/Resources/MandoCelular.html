@@ -226,6 +226,17 @@ function qInv(a) { return [a[0], -a[1], -a[2], -a[3]]; }
 function qNorm(a) { const m = Math.hypot(a[0], a[1], a[2], a[3]) || 1; return a.map((v) => v / m); }
 function qEje(x, y, z, grados) { const h = grados * Math.PI / 360, s = Math.sin(h); return [Math.cos(h), x * s, y * s, z * s]; }
 function qAngulo(a) { return 2 * Math.acos(Math.min(1, Math.abs(a[0]))) * 180 / Math.PI; }
+// Recorta el giro a un maximo conservando el eje. La app no inclina la torcha mas de 65 grados
+// desde la vertical: sin recortar, seguir girando el celular no movia nada y al volver la torcha
+// daba un salto. Recortado, el giro del celular y el de la torcha van siempre juntos.
+function qLimite(a, grados) {
+  const q = qNorm(a), ang = qAngulo(q);
+  if (ang <= grados) return q;
+  const s = Math.hypot(q[1], q[2], q[3]);
+  if (s < 1e-6) return q;
+  const signo = q[0] < 0 ? -1 : 1, h = grados * Math.PI / 360, k = Math.sin(h) / s;
+  return [Math.cos(h), signo * q[1] * k, signo * q[2] * k, signo * q[3] * k];
+}
 
 function pasoBotones(dt) {
   if (I.giro || I.botones.size === 0) return;
@@ -259,7 +270,7 @@ function nuevaOrientacionCelular(qDispositivo) {
   const rel = qNorm(qMul(qInv(I.ref), qPantalla));
   // Celular parado (pantalla hacia el usuario): pantalla x derecha, y arriba, z hacia el usuario
   // -> Unity (x derecha, y arriba, z adelante; mano izquierda): espejo en z (w, -x, -y, z).
-  I.q = [rel[0], -rel[1], -rel[2], rel[3]];
+  I.q = qLimite([rel[0], -rel[1], -rel[2], rel[3]], LIMITE_GRADOS);
   I.ultimo = Date.now();
 }
 function alOrientar(ev) {

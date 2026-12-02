@@ -13799,8 +13799,8 @@ MonoBehaviour:
   lambda: 0.2
   maxStepMeters: 0.03
   maxStepDegrees: 8.6
-  speedFactor: 0.4
-  maxLeadDegrees: 2
+  speedFactor: 0.55
+  maxLeadDegrees: 4
   toleranceMeters: 0.005
   toleranceDegrees: 3
   elbowKeepBentDeg: -20
@@ -14834,7 +14834,7 @@ MonoBehaviour:
   Task: {fileID: 2122032870}
   ReferenceCamera: {fileID: 963194227}
   MovementReference: {fileID: 158251082}
-  MoveSpeed: 0.3
+  MoveSpeed: 0.4
   ReferenceRelative: 1
   AutoUseCameraParentAsMovementReference: 1
   BaseApproach: {x: 0, y: -1, z: 0}
@@ -14855,7 +14855,12 @@ MonoBehaviour:
   ControlPhysicalTip: 1
   TrainingAssistance: 1
   AssistedArcGap: 0.00325
-  MaximumManualLead: 0.025
+  MaximumManualLead: 0.05
+  MaxBaseReach: 0.8
+  SlideOnStallSec: 0.8
+  StallsBeforeBlock: 3
+  PositionPriorityMeters: 0.02
+  OrientationWeightWhenFar: 0.35
   ApproachSpeed: 0.08
   SeamLockWhileArcing: 1
   SeamLockRadius: 0.03
@@ -20265,7 +20270,7 @@ MonoBehaviour:
   playerCamera: {fileID: 963194227}
   rigRoot: {fileID: 158251082}
   AutoCreateRigRoot: 1
-  RecenterOnStationChange: 0
+  RecenterOnStationChange: 1
   stations: []
   fadeSeconds: 0.16
   KeyboardControls: 1

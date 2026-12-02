@@ -28,6 +28,14 @@ public class ViewpointManager : MonoBehaviour
     public bool AutoCreateRigRoot = true;
     [Tooltip("Recentra el tracker al cambiar de estacion si el plugin Cardboard esta instalado.")]
     public bool RecenterOnStationChange = false;
+    [Tooltip("RECENTRAR AL ARRANCAR. Sin esto, en Cardboard el giro inicial del celular se suma a la " +
+             "orientacion del rig y la app empieza mirando a cualquier lado (a la pared). Recentrar pone " +
+             "el 'adelante' de la cabeza donde apunta el rig: la celda queda al frente. Se reintenta " +
+             "porque la pantalla XR tarda en arrancar y antes de eso recentrar no hace nada.")]
+    public bool RecenterOnStart = true;
+    [Tooltip("Segundos durante los que se reintenta el recentrado inicial.")]
+    public float RecenterRetrySec = 6f;
+    float _recenterTime = -1f;
 
     [Header("Estaciones")]
     public List<Station> stations = new List<Station>();
@@ -59,7 +67,31 @@ public class ViewpointManager : MonoBehaviour
     {
         BuildFadeQuad();
         if (stations.Count > 0) ApplyImmediate(0);
+        if (RecenterOnStart) _recenterTime = 0f;
     }
+
+    /// Recentrado inicial, UNA sola vez y recien cuando la pantalla XR esta corriendo: antes de eso
+    /// recentrar no hace nada, y repetirlo cada cuadro cancelaria el giro de cabeza del operario
+    /// (la vista quedaria pegada al celular). Si no hay XR (Editor en PC) se intenta una vez y listo.
+    void RecenterOnStartup()
+    {
+        if (_recenterTime < 0f) return;
+        _recenterTime += Time.unscaledDeltaTime;
+        bool ready = XRDisplayRunning();
+        if (!ready && _recenterTime < RecenterRetrySec) return;
+        CardboardRecenterProxy.TryRecenter();
+        _recenterTime = -1f;
+    }
+
+    static bool XRDisplayRunning()
+    {
+        _displays.Clear();
+        SubsystemManager.GetSubsystems(_displays);
+        for (int i = 0; i < _displays.Count; i++) if (_displays[i].running) return true;
+        return false;
+    }
+
+    static readonly List<UnityEngine.XR.XRDisplaySubsystem> _displays = new List<UnityEngine.XR.XRDisplaySubsystem>();
 
     void Update()
     {
@@ -81,6 +113,7 @@ public class ViewpointManager : MonoBehaviour
             }
         }
 
+        RecenterOnStartup();
         UpdateFade();
     }
 
@@ -107,6 +140,7 @@ public class ViewpointManager : MonoBehaviour
 
     public void Next()
     {
+        _recenterTime = -1f; // el operario ya tomo el control de la vista
         if (stations.Count < 2) return;
         GoTo((Index + 1) % stations.Count);
     }
