@@ -41,7 +41,7 @@ namespace FrankaVR.Welding
         [Tooltip("Alcance ESFERICO maximo del TCP medido desde la base (m). El cilindro de radio solo " +
                  "limitaba en horizontal: un punto a 0.75 de radio y 0.6 de alto queda a 0.96 de la base, " +
                  "fuera del alcance real, y el brazo se estiraba hasta trabarse. 0 = sin limite esferico.")]
-        public float MaxBaseReach = 0.80f;
+        public float MaxBaseReach = 0.85f;
 
         [Header("Al trabarse: resbalar en vez de bloquear")]
         [Tooltip("Al no poder avanzar, se descarta SOLO la componente que choca y el resto del movimiento " +
@@ -92,10 +92,14 @@ namespace FrankaVR.Welding
         public float MaxTurnRateDeg = 60f;
         [Tooltip("El giro se frena si el TCP se atrasa mas que esto (m): asi la punta queda quieta al inclinar.")]
         public float TurnPacePositionTolerance = 0.015f;
-        [Tooltip("SIN USO desde que la posicion tiene prioridad sobre el angulo: frenar el giro por el " +
-                 "atraso del angulo se realimentaba solo y el giroscopio quedaba pegajoso. Se conserva " +
-                 "para no perder el valor guardado en la escena.")]
+        [Tooltip("El giro se frena si la orientacion se atrasa mas que esto (grados). Es lo que mantiene " +
+                 "la punta quieta al inclinar: cada grado de atraso la corre el largo de la varilla.")]
         public float TurnPaceAngleTolerance = 5f;
+        [Tooltip("ARRANQUE SUAVE del giro, en segundos. El corrimiento de la punta al inclinar es casi todo " +
+                 "del tiron inicial: cuando el angulo pedido salta, la muneca tiene que recorrer de golpe " +
+                 "el largo de la varilla por el angulo. Entrando de a poco, el pico baja sin que el giro " +
+                 "termine mas tarde. 0 = arranque de golpe.")]
+        public float TurnRampSec = 0.45f;
 
         [Header("Soldadura sobre la costura (teclado)")]
         [Tooltip("Con Espacio cerca de la costura, las teclas avanzan/desplazan sobre la junta.")]
@@ -147,8 +151,8 @@ namespace FrankaVR.Welding
         public bool ReturningHome => _homeStage >= 0;
         // Pivote sobre la punta mientras se gira la torcha.
         Vector3 _lastAxis, _slewAxis;
-        float _pivotHold;
-        const float MinTurnPace = 0.35f;
+        float _pivotHold, _turnRamp;
+        const float MinTurnPace = 0.2f;
         float _approachTime;
         readonly RaycastHit[] _motionHits = new RaycastHit[32];
         readonly Collider[] _nearSurfaces = new Collider[32];
@@ -158,6 +162,7 @@ namespace FrankaVR.Welding
         // Resbalon: direccion que no avanza, tiempo que se la sigue descartando y atascones seguidos.
         Vector3 _slideNormal;
         float _slideTime, _stallWindow;
+        bool _slideFutile;
         int _stallCount;
         public bool Sliding => _slideTime > 0f;
         public bool MotionBlocked { get; private set; }
@@ -301,6 +306,7 @@ namespace FrankaVR.Welding
             MotionBlocked = Retracting = false;
             _stallTime = _slideTime = _stallWindow = 0f;
             _stallCount = 0;
+            _slideFutile = false;
         }
 
         void Update()
@@ -386,12 +392,19 @@ namespace FrankaVR.Welding
             SetPrecisionSolver(physical);
             Vector3 rate = cmd.MoveClutch ? ToWorldRate(cmd.TranslationRate) * MoveSpeed : Vector3.zero;
             // Resbalar: se quita de la orden solo lo que empuja contra el tope y queda lo tangencial,
-            // asi el operario sigue moviendose rozando el limite en vez de quedar trabado.
+            // asi el operario sigue moviendose rozando el limite en vez de quedar trabado. Con el
+            // bloqueo anterior habia que cambiar de direccion mas de 60 grados; resbalando, alcanza
+            // con unos 10 para que quede algo util.
             if (_slideTime > 0f)
             {
                 _slideTime -= dt;
+                Vector3 full = rate;
                 float into = Vector3.Dot(rate, _slideNormal);
                 if (into > 0f) rate -= _slideNormal * into;
+                // Si no sobra nada, el operario empuja justo contra el tope: resbalar no sirve y
+                // seguir intentando seria empujar en vano. Se frena y se avisa, como antes.
+                if (full.sqrMagnitude > 1e-10f && rate.magnitude < 0.15f * full.magnitude)
+                { rate = full; _slideTime = 0f; _slideFutile = true; }
             }
             if (_stallWindow > 0f && (_stallWindow -= dt) <= 0f) _stallCount = 0;
             if (!cmd.SparkHeld) AssistanceSuspended = false;
@@ -409,13 +422,14 @@ namespace FrankaVR.Welding
                     Mathf.Max(0.001f, PositionSmoothTime), Mathf.Infinity, dt);
                 Ik.target.position = _smoothedPos;
                 Ik.SetTargetVelocity(_smoothVel);
-                ApplyOrientationPriority();
+                ApplyOrientationPriority(rate.sqrMagnitude > 1e-8f);
                 Ik.approachDirection = axis;
                 if (_marker != null) _marker.position = _smoothedPos;
                 return;
             }
             Vector3 actual = Torch.ArcOriginPosition;
             Vector3 offset = actual - Ik.endEffector.position;
+            if (_slideFutile) BlockMotion(actual);
             if (MotionBlocked)
             {
                 bool changedDirection = rate.sqrMagnitude < 1e-8f || Vector3.Dot(rate.normalized, _blockedDirection) < 0.5f;
@@ -428,6 +442,7 @@ namespace FrankaVR.Welding
                 MotionBlocked = false;
                 _stallCount = 0;
                 _slideTime = 0f;
+                _slideFutile = false;
                 ResetPhysicalCommand(actual);
                 AssistMessage = "";
             }
@@ -594,17 +609,25 @@ namespace FrankaVR.Welding
             if (MaxTurnRateDeg > 0f && !Approaching && !playing && !ReturningHome)
             {
                 if (_slewAxis.sqrMagnitude < 0.5f) _slewAxis = Ik.ToolAxisWorld();
-                // El ritmo lo marca SOLO el atraso de la PUNTA, que es lo que no debe correrse.
-                // Antes tambien lo frenaba el atraso del ANGULO, y eso se realimentaba solo: angulo
-                // atrasado -> giro mas lento -> el angulo seguia atrasado. Quedaba en el minimo (12 grados/s)
-                // y el giroscopio se sentia pegajoso. El angulo ahora puede ir atrasado a proposito
-                // (ver ApplyOrientationPriority) sin frenar el giro.
-                float pace = Mathf.Clamp01((TurnPacePositionTolerance - Ik.ErrorMeters) / TurnPacePositionTolerance);
+                // El ritmo del giro lo frenan los DOS atrasos, el de la punta y el del angulo.
+                // Medido: sacando el del angulo, al inclinar 20 grados la punta se corre 16,1 mm
+                // (tope 12). Con el electrodo largo, el error de angulo se multiplica por su largo:
+                // 2 grados de atraso con 0,35 m de varilla son 12 mm de punta. Por eso el giro tiene
+                // que esperar al angulo, no solo a la posicion.
+                float pace = Mathf.Clamp01((TurnPacePositionTolerance - Ik.ErrorMeters) / TurnPacePositionTolerance) *
+                             Mathf.Clamp01((TurnPaceAngleTolerance - Ik.ErrorDegrees) / TurnPaceAngleTolerance);
                 pace = Mathf.Max(MinTurnPace, pace);
-                _slewAxis = Vector3.RotateTowards(_slewAxis, axis, MaxTurnRateDeg * pace * Mathf.Deg2Rad * dt, 0f).normalized;
+                // Arranque suave: el giro entra de a poco y recien despues toma velocidad plena.
+                _turnRamp = Vector3.Angle(_slewAxis, axis) > 0.5f
+                    ? Mathf.Min(1f, _turnRamp + dt / Mathf.Max(0.01f, TurnRampSec)) : 0f;
+                float ramp = TurnRampSec > 0f ? Mathf.SmoothStep(0.15f, 1f, _turnRamp) : 1f;
+                _slewAxis = Vector3.RotateTowards(_slewAxis, axis, MaxTurnRateDeg * pace * ramp * Mathf.Deg2Rad * dt, 0f).normalized;
                 axis = _slewAxis;
             }
             else _slewAxis = axis;
+            // Pivote sobre la punta: se adelanta el TCP a donde tiene que estar con el angulo pedido.
+            // Probado al reves (usar solo la geometria real girando a mano): el corrimiento de la
+            // punta al inclinar 20 grados sube de 12,4 a 19,9 mm. La correccion es la que lo sostiene.
             _pivotHold = Vector3.Angle(axis, _lastAxis) > 0.05f ? 0.5f : Mathf.Max(0f, _pivotHold - dt);
             _lastAxis = axis;
             if (_pivotHold > 0f)
@@ -617,7 +640,7 @@ namespace FrankaVR.Welding
             Ik.target.position = _smoothedPos;
             // Prealimentacion del servo: la IK sigue esta velocidad sin esperar a acumular error.
             Ik.SetTargetVelocity(_physicalVelocity);
-            ApplyOrientationPriority();
+            ApplyOrientationPriority(rate.sqrMagnitude > 1e-8f);
             Ik.approachDirection = axis;
             if (_marker != null) _marker.position = _physicalSmooth;
             UpdateSeamTelemetry(actual, dt);
@@ -764,12 +787,15 @@ namespace FrankaVR.Welding
         }
 
         /// El solver reparte un presupuesto de velocidad entre llevar la punta y girar la torcha.
-        /// Con la punta lejos, girar le robaba velocidad al traslado y la punta se quedaba atras
-        /// (se notaba como movimiento tosco y, al inclinar con el giroscopio, como punta que se corre).
-        void ApplyOrientationPriority()
+        /// TRASLADANDO conviene la punta: girar le robaba velocidad al traslado y la punta se
+        /// quedaba atras (movimiento tosco). SOLO GIRANDO conviene lo contrario: el angulo tiene
+        /// que converger junto con la posicion, porque la punta esta a una varilla de distancia y
+        /// cada grado de atraso la corre |varilla| * grado. Medido: bajar el peso del angulo
+        /// tambien al girar llevo el corrimiento de 7 a 16 mm.
+        void ApplyOrientationPriority(bool moving)
         {
             if (Ik == null) return;
-            float far = Mathf.Clamp01(Ik.ErrorMeters / Mathf.Max(0.005f, PositionPriorityMeters));
+            float far = moving ? Mathf.Clamp01(Ik.ErrorMeters / Mathf.Max(0.005f, PositionPriorityMeters)) : 0f;
             Ik.orientationWeight = OrientationWeight * Mathf.Lerp(1f, Mathf.Clamp01(OrientationWeightWhenFar), far);
         }
 
@@ -826,18 +852,22 @@ namespace FrankaVR.Welding
                     ResetPhysicalCommand(actual);
                     AssistMessage = NearJointLimit() ? "AL LÍMITE DE ALCANCE — seguí en otra dirección" : "";
                 }
-                else
-                {
-                    // Insiste contra el mismo tope: ahi si conviene frenar y avisar.
-                    if (_arm != null) _arm.HoldActualPose();
-                    ResetPhysicalCommand(actual);
-                    MotionBlocked = true;
-                    Ik.solving = false;
-                    AssistMessage = NearJointLimit() ? "LÍMITE DE ALCANCE — mover en otra dirección" :
-                        "MOVIMIENTO BLOQUEADO — mover en otra dirección o RETIRAR (C)";
-                }
+                else BlockMotion(actual); // insiste contra el mismo tope: frenar y avisar
             }
             _stallTime = 0f;
+        }
+
+        /// Frena de verdad: el brazo sostiene su pose, la orden se descarta (no se acumula) y se avisa.
+        void BlockMotion(Vector3 actual)
+        {
+            _slideFutile = false;
+            _slideTime = 0f;
+            if (_arm != null) _arm.HoldActualPose();
+            ResetPhysicalCommand(actual);
+            MotionBlocked = true;
+            Ik.solving = false;
+            AssistMessage = NearJointLimit() ? "LÍMITE DE ALCANCE — mover en otra dirección" :
+                "MOVIMIENTO BLOQUEADO — mover en otra dirección o RETIRAR (C)";
         }
 
         // Alguna articulacion a menos de 4 grados de su tope: el brazo esta estirado o plegado al maximo.

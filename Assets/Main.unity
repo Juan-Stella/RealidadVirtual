@@ -13799,15 +13799,15 @@ MonoBehaviour:
   lambda: 0.2
   maxStepMeters: 0.03
   maxStepDegrees: 8.6
-  speedFactor: 0.55
-  maxLeadDegrees: 4
+  speedFactor: 0.4
+  maxLeadDegrees: 2
   toleranceMeters: 0.005
   toleranceDegrees: 3
   elbowKeepBentDeg: -20
   elbowBiasDegPerStep: 0.6
   resumeFactor: 2
   smoothServo: 1
-  positionGain: 8
+  positionGain: 12
   orientationGain: 8
   maxLinearSpeed: 0.6
   maxAngularSpeedDeg: 120
@@ -13907,7 +13907,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1239870180}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 9c090eaaa853542969cc52590a778d2c, type: 3}
   m_Name: 
@@ -14856,7 +14856,7 @@ MonoBehaviour:
   TrainingAssistance: 1
   AssistedArcGap: 0.00325
   MaximumManualLead: 0.05
-  MaxBaseReach: 0.8
+  MaxBaseReach: 0.85
   SlideOnStallSec: 0.8
   StallsBeforeBlock: 3
   PositionPriorityMeters: 0.02

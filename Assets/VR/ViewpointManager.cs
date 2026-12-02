@@ -70,28 +70,16 @@ public class ViewpointManager : MonoBehaviour
         if (RecenterOnStart) _recenterTime = 0f;
     }
 
-    /// Recentrado inicial, UNA sola vez y recien cuando la pantalla XR esta corriendo: antes de eso
-    /// recentrar no hace nada, y repetirlo cada cuadro cancelaria el giro de cabeza del operario
-    /// (la vista quedaria pegada al celular). Si no hay XR (Editor en PC) se intenta una vez y listo.
+    /// Recentrado inicial, UNA sola vez y recien cuando hay visor XR: antes de eso recentrar no
+    /// hace nada, y repetirlo cada cuadro cancelaria el giro de cabeza del operario (la vista
+    /// quedaria pegada al celular). Sin XR (Editor en PC) se abandona al vencer el plazo, sin
+    /// llamar a la API: el plugin registraria un error y las verificaciones lo cuentan como fallo.
     void RecenterOnStartup()
     {
         if (_recenterTime < 0f) return;
         _recenterTime += Time.unscaledDeltaTime;
-        bool ready = XRDisplayRunning();
-        if (!ready && _recenterTime < RecenterRetrySec) return;
-        CardboardRecenterProxy.TryRecenter();
-        _recenterTime = -1f;
+        if (CardboardRecenterProxy.TryRecenter() || _recenterTime > RecenterRetrySec) _recenterTime = -1f;
     }
-
-    static bool XRDisplayRunning()
-    {
-        _displays.Clear();
-        SubsystemManager.GetSubsystems(_displays);
-        for (int i = 0; i < _displays.Count; i++) if (_displays[i].running) return true;
-        return false;
-    }
-
-    static readonly List<UnityEngine.XR.XRDisplaySubsystem> _displays = new List<UnityEngine.XR.XRDisplaySubsystem>();
 
     void Update()
     {

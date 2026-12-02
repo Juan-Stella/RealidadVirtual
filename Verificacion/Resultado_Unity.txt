@@ -1,2 +1,2 @@
 PASS
-Mando Wi-Fi: conexion, palanca, altura, IMU, acercar, ensenar, deshacer, borrar, OK/ejecutar, retirar y timeout verificados.
+M1 ensenado con teclas y ejecutado por el robot.

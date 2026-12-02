@@ -8,8 +8,23 @@ using UnityEngine;
 /// </summary>
 public static class CardboardRecenterProxy
 {
+    static readonly System.Collections.Generic.List<UnityEngine.XR.XRDisplaySubsystem> Displays =
+        new System.Collections.Generic.List<UnityEngine.XR.XRDisplaySubsystem>();
+
+    /// <summary>Hay visor XR andando. Sin esto, Api.Recenter() registra el error
+    /// "Please initialize Cardboard XR loader before calling this function", que en el Editor
+    /// ensucia la consola y hace fallar las verificaciones.</summary>
+    public static bool XRRunning()
+    {
+        Displays.Clear();
+        SubsystemManager.GetSubsystems(Displays);
+        for (int i = 0; i < Displays.Count; i++) if (Displays[i].running) return true;
+        return false;
+    }
+
     public static bool TryRecenter()
     {
+        if (!XRRunning()) return false;
         try
         {
             Type apiType = null;
