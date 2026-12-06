@@ -1,2 +1,2 @@
 PASS
-M1 ensenado con teclas y ejecutado por el robot.
+Referencias, curso N1-N5, superficies, CSV, timeouts, cierre, deposicion y control de punta N1 verificados.

@@ -39,6 +39,15 @@ namespace FrankaVR.Welding
             _lr.endWidth = Width;
             _lr.positionCount = Mathf.Max(4, Segments);
 
+            // Sin material asignado, el LineRenderer se dibuja MAGENTA (en el Editor y en el APK).
+            // Asi estaba el cable de la celda. Si falta, se crea uno al vuelo.
+            if (_lr.sharedMaterial == null)
+            {
+                Shader sh = Shader.Find("Sprites/Default");
+                if (sh == null) sh = Shader.Find("Unlit/Color");
+                if (sh == null) sh = Shader.Find("Standard");
+                if (sh != null) _lr.material = new Material(sh) { color = CableColor };
+            }
             if (_lr.material != null) _lr.material.color = CableColor;
         }
 
