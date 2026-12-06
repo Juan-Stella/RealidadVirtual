@@ -171,6 +171,7 @@ PlayerSettings:
   androidMaxAspectRatio: 2.4
   androidMinAspectRatio: 1
   applicationIdentifier:
+    Android: com.frankavr.simulador
     Standalone: com.DefaultCompany.3D-Project
   buildNumber:
     Standalone: 0

@@ -15,6 +15,13 @@ using UnityEngine;
 ///   red Wi-Fi del ESP32 (que no tiene internet) aunque los datos moviles esten prendidos.
 /// Todo es idempotente: si la linea ya esta, no se repite.
 /// </summary>
+/// TRAMPA CONOCIDA (06/12/2026): esta clase esta dentro de #if UNITY_ANDROID, asi que solo
+/// existe si el assembly del Editor se compilo con la plataforma ya puesta en Android. Si se
+/// compila el APK estando el editor en Windows, el cambio de plataforma no recompila sola y el
+/// callback NO corre: el build falla con "Resource 'style/Theme.AppCompat.NoActionBar' not
+/// found in AndroidManifest.xml", porque falta la dependencia androidx.appcompat. Se comprueba
+/// con: strings Library/ScriptAssemblies/Assembly-CSharp-Editor.dll | grep CardboardAndroidGradle
+/// Si no aparece, forzar una recompilacion (tocar un script) antes de compilar el APK.
 public class CardboardAndroidGradle : IPostGenerateGradleAndroidProject
 {
     static readonly string[] Dependencies =
