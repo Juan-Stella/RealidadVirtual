@@ -25,6 +25,13 @@ public static class CardboardRecenterProxy
     public static bool TryRecenter()
     {
         if (!XRRunning()) return false;
+#if UNITY_ANDROID && !UNITY_EDITOR
+        // En el celular se llama DIRECTO. La reflexion de abajo sirve en el Editor, pero en un
+        // build con IL2CPP y stripping el metodo buscado por nombre puede no estar y el
+        // recentrado quedaria sin efecto EN SILENCIO, justo donde hace falta.
+        try { Google.XR.Cardboard.Api.Recenter(); return true; }
+        catch (Exception e) { Debug.LogWarning("[Cardboard] No se pudo recentrar: " + e.Message); return false; }
+#else
         try
         {
             Type apiType = null;
@@ -45,5 +52,6 @@ public static class CardboardRecenterProxy
             Debug.LogWarning("[Cardboard] No se pudo recentrar: " + ex.Message);
             return false;
         }
+#endif
     }
 }

@@ -33,8 +33,11 @@ public class ViewpointManager : MonoBehaviour
              "el 'adelante' de la cabeza donde apunta el rig: la celda queda al frente. Se reintenta " +
              "porque la pantalla XR tarda en arrancar y antes de eso recentrar no hace nada.")]
     public bool RecenterOnStart = true;
-    [Tooltip("Segundos durante los que se reintenta el recentrado inicial.")]
-    public float RecenterRetrySec = 6f;
+    [Tooltip("Segundos durante los que se espera a que arranque el visor para recentrar. Generoso a " +
+             "proposito: en el primer arranque Cardboard abre el escaneo del QR del visor y hasta que " +
+             "el usuario lo escanea pasan varios segundos. Si se vence el plazo antes, la app queda " +
+             "mirando para cualquier lado, que es justo lo que se quiere evitar.")]
+    public float RecenterRetrySec = 30f;
     float _recenterTime = -1f;
 
     [Header("Estaciones")]
