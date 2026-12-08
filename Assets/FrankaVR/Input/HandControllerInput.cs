@@ -24,7 +24,7 @@ namespace FrankaVR.Teleop
         public float FullStickRate = 0.5f;
         [Tooltip("La IMU del mando orienta la torcha. Apagar si el mando no tiene IMU o molesta.")]
         public bool UseImu = true;
-        [Range(0f, 30f)] public float OrientationResponse = 12f;
+        [Range(0f, 30f)] public float OrientationResponse = 25f;
         [Tooltip("Un solo mando a la vez (ESP32 o celular): el otro se ignora hasta que el activo calle este tiempo.")]
         public float SourceHoldSec = 1f;
 

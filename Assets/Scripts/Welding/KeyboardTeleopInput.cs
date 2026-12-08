@@ -25,12 +25,14 @@ namespace FrankaVR.Teleop
         public float BaseTranslation = 0.2f;    // ~60 mm/s al empezar
         public float CruiseTranslation = 0.5f;  // ~150 mm/s sostenido o con Shift
         public float RampDelay = 0.35f, RampTime = 0.8f;
-        public float RotationMultiplier = 0.5f; // ~30 grados/s
+        public float RotationMultiplier = 1f; // ~60 grados/s (antes 30: se sentia lento)
 
         /// Ejes de inclinacion en mundo. Los fija el controlador: camara o costura.
         [HideInInspector] public Vector3 TiltRight = Vector3.right, TiltForward = Vector3.forward;
         public bool Fine { get; private set; }
         public bool Fast { get; private set; }
+        /// Se mantiene alguna tecla de giro (I/K/J/L/U/O): el controlador no deja que la orden se adelante.
+        public bool Turning { get; private set; }
 
         Quaternion _accum = Quaternion.identity;
         bool _prevCycle;
@@ -60,6 +62,7 @@ namespace FrankaVR.Teleop
             float tiltForward = (Key(KeyCode.I) - Key(KeyCode.K)) * step;
             float tiltSide    = (Key(KeyCode.J) - Key(KeyCode.L)) * step;
             float swivel      = (Key(KeyCode.O) - Key(KeyCode.U)) * step;
+            Turning = tiltForward != 0f || tiltSide != 0f || swivel != 0f;
             // PRE-multiplicar = rotar sobre ejes del MUNDO (post-multiplicar seria local).
             _accum = Quaternion.AngleAxis(tiltForward, TiltRight) * Quaternion.AngleAxis(tiltSide, TiltForward) *
                      Quaternion.AngleAxis(swivel, Vector3.up) * _accum;

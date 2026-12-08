@@ -4534,7 +4534,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::FrankaVR.Teleop.BleGloveInput
   MountOffset: {x: 0, y: 0, z: 0, w: 1}
   AutoCalibrateOnFirstPacket: 1
-  OrientationResponse: 14
+  OrientationResponse: 25
   TiltDeadzoneDeg: 4
   TiltMaxDeg: 28
   TiltExponent: 1.35
@@ -14892,7 +14892,7 @@ MonoBehaviour:
   CruiseTranslation: 0.5
   RampDelay: 0.35
   RampTime: 0.8
-  RotationMultiplier: 0.5
+  RotationMultiplier: 1
   TiltRight: {x: 1, y: 0, z: 0}
   TiltForward: {x: 0, y: 0, z: 1}
 --- !u!4 &1348903088
