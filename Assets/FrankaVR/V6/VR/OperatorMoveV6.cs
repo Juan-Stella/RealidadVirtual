@@ -87,6 +87,7 @@ namespace FrankaVR.V6
 
             var gamepad = Gamepad.current;
             Vector2 walk = gamepad != null ? gamepad.leftStick.ReadValue() : Vector2.zero;
+            bool adjustHeight = gamepad != null && gamepad.leftShoulder.isPressed && walk != Vector2.zero;
             if (show && walk == Vector2.zero)
             {
                 if (Input.GetKey(KeyCode.W)) walk.y += 1f;
@@ -96,7 +97,7 @@ namespace FrankaVR.V6
                 if (_hand != null && _hand.Connected && _hand.Source != GamepadControllerInput.SourceName &&
                     _hand.Stick.sqrMagnitude > 0.02f) walk = _hand.Stick;
             }
-            if (walk.sqrMagnitude > 0f) Walk(Vector2.ClampMagnitude(walk, 1f) * WalkSpeed * Time.deltaTime);
+            if (walk.sqrMagnitude > 0f) Walk(Vector2.ClampMagnitude(walk, 1f) * WalkSpeed * Time.deltaTime, adjustHeight);
         }
 
         bool FindTarget(out Vector3 point)
@@ -134,17 +135,24 @@ namespace FrankaVR.V6
             return true;
         }
 
-        void Walk(Vector2 step)
+        void Walk(Vector2 step, bool adjustHeight)
         {
             Transform rig = Rig();
             if (rig == null) return;
             Vector3 f = PlayerCamera.transform.forward; f.y = 0f;
             f = f.sqrMagnitude > 1e-6f ? f.normalized : Vector3.forward;
             Vector3 r = Vector3.Cross(Vector3.up, f);
-            Vector3 move = f * step.y + r * step.x;
-            Vector3 next = PlayerCamera.transform.position + move;
+            Vector3 cameraPosition = PlayerCamera.transform.position;
+            Vector3 move = r * step.x + (adjustHeight ? Vector3.zero : f * step.y);
+            Vector3 next = cameraPosition + move;
             next.y = _floorY;
-            if (Allowed(next)) rig.position += move;
+            if (!Allowed(next)) move = Vector3.zero;
+            if (adjustHeight)
+            {
+                float floorDelta = _floorY + PlayerCamera.nearClipPlane - cameraPosition.y;
+                move.y = Mathf.Max(step.y, Mathf.Min(0f, floorDelta));
+            }
+            rig.position += move;
         }
 
         Transform Rig()

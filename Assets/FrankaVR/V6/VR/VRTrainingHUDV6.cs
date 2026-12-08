@@ -260,11 +260,11 @@ namespace FrankaVR.V6
             if (gamepad)
             {
                 string help;
-                if (OperatorMoveV6.Active) help = "MOVERSE · stick izq.: caminar · mirá el piso + ✕: ir ahí";
-                else if (teaching) help = "Stick izq.: caminar · stick der.: torcha (L1: altura) · cruceta: inclinar · R2: grabar";
+                if (OperatorMoveV6.Active) help = "MOVERSE · stick izq.: caminar (L1: altura) · mirá el piso + ✕: ir ahí";
+                else if (teaching) help = "Stick izq.: vista · stick der.: torcha · L1: altura · cruceta: inclinar · R2: grabar";
                 else if (running) help = "El robot repite la trayectoria · Círculo: abortar";
                 else if (Course != null && Course.Phase == CoursePhaseV5.Briefing) help = "R1: practicar · mirá un botón y pulsá ✕";
-                else help = "Stick izq.: caminar · mirá un botón y pulsá ✕ · Options: vista";
+                else help = "Stick izq.: caminar (L1: altura) · mirá un botón y pulsá ✕ · Options: vista";
                 SetText(_help, help, Width * 0.90f, 0.045f);
             }
             else if (OperatorMoveV6.Active)
