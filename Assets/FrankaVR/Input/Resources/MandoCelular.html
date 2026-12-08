@@ -214,7 +214,7 @@ function lineaCTL() {
 // RECENTRAR) como cero y aplica a la torcha solo el giro desde ahí: no hay saltos.
 // Cuaterniones como [w, x, y, z].
 const I = { q: [1, 0, 0, 0], activa: false, botones: new Set(), giro: false, ref: null, ultimo: 0, sensor: null, pausaHasta: 0 };
-const VEL_GRADOS_S = 35;      // velocidad de inclinación con los botones
+const VEL_GRADOS_S = 60;      // velocidad de inclinación con los botones
 const LIMITE_GRADOS = 60;     // con los botones no se pasa de esto (evita vueltas raras en la app)
 function qMul(a, b) {
   return [a[0]*b[0] - a[1]*b[1] - a[2]*b[2] - a[3]*b[3],

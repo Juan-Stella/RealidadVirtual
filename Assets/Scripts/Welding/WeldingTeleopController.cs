@@ -89,7 +89,7 @@ namespace FrankaVR.Welding
         public float MaximumManualLead = 0.025f;
         public float ApproachSpeed = 0.08f;
         [Tooltip("Giro maximo de la torcha (grados/s) al inclinarla a mano. 0 = sin limite (la punta se corre mas).")]
-        public float MaxTurnRateDeg = 60f;
+        public float MaxTurnRateDeg = 90f;
         [Tooltip("El giro se frena si el TCP se atrasa mas que esto (m): asi la punta queda quieta al inclinar.")]
         public float TurnPacePositionTolerance = 0.015f;
         [Tooltip("El giro se frena si la orientacion se atrasa mas que esto (grados). Es lo que mantiene " +
@@ -99,7 +99,10 @@ namespace FrankaVR.Welding
                  "del tiron inicial: cuando el angulo pedido salta, la muneca tiene que recorrer de golpe " +
                  "el largo de la varilla por el angulo. Entrando de a poco, el pico baja sin que el giro " +
                  "termine mas tarde. 0 = arranque de golpe.")]
-        public float TurnRampSec = 0.45f;
+        public float TurnRampSec = 0.2f;
+        [Tooltip("Girando a mano, la orden no se adelanta al giro real mas que esto (grados): al soltar, " +
+                 "la torcha para enseguida en vez de seguir girando lo acumulado.")]
+        public float MaxTurnLeadDeg = 3f;
 
         [Header("Soldadura sobre la costura (teclado)")]
         [Tooltip("Con Espacio cerca de la costura, las teclas avanzan/desplazan sobre la junta.")]
@@ -622,6 +625,20 @@ namespace FrankaVR.Welding
                     ? Mathf.Min(1f, _turnRamp + dt / Mathf.Max(0.01f, TurnRampSec)) : 0f;
                 float ramp = TurnRampSec > 0f ? Mathf.SmoothStep(0.15f, 1f, _turnRamp) : 1f;
                 _slewAxis = Vector3.RotateTowards(_slewAxis, axis, MaxTurnRateDeg * pace * ramp * Mathf.Deg2Rad * dt, 0f).normalized;
+                // Sin acumular: si el brazo va mas lento que las teclas/flechas, la orden queda pegada
+                // al giro real. Antes seguia sumando y al soltar la torcha continuaba girando (el "delay").
+                // Solo con las teclas de giro: V, acercar o volver al inicio saltan a proposito, y el mando
+                // queda afuera porque corregirlo lo recalibra y perderia el giro de la IMU.
+                bool turningByHand = _keyboard != null && !cmd.ResetOrientation && _keyboard.Turning;
+                if (turningByHand && MaxTurnLeadDeg > 0f)
+                {
+                    Vector3 asked = cmd.Orientation * BaseApproach;
+                    if (Vector3.Angle(_slewAxis, asked) > MaxTurnLeadDeg)
+                    {
+                        Vector3 held = Vector3.RotateTowards(_slewAxis, asked, MaxTurnLeadDeg * Mathf.Deg2Rad, 0f);
+                        _keyboard.SetOrientation(Quaternion.FromToRotation(asked, held) * cmd.Orientation);
+                    }
+                }
                 axis = _slewAxis;
             }
             else _slewAxis = axis;

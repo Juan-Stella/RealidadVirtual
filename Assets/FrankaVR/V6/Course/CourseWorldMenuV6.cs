@@ -14,9 +14,18 @@ namespace FrankaVR.V6
         public CourseTrainingManagerV5 Course;
         public Camera PlayerCamera;
         public float Distance = 1.8f;
-        public float SideOffset = -0.72f;
-        public float VerticalOffset = 0.02f;
-        public bool FollowCameraYaw = true;
+
+        [Header("Lazy follow: quieto en el mundo, se reubica solo si hace falta")]
+        [Tooltip("Altura del centro del panel respecto de los ojos (m). Un poco abajo se lee mas comodo.")]
+        public float EyeHeightOffset = -0.08f;
+        [Tooltip("Si la mirada (horizontal) se aleja mas que esto del panel, vuelve delante.")]
+        public float RecenterAngle = 45f;
+        [Tooltip("Segundos mirando fuera antes de reubicar: un vistazo rapido no lo arrastra.")]
+        public float RecenterDelay = 0.6f;
+        [Tooltip("Si el jugador se aleja o acerca mas que esto (m), el panel vuelve delante.")]
+        public float RecenterDistance = 0.6f;
+        [Tooltip("Rapidez del desplazamiento suave al reubicar.")]
+        public float FollowSmoothing = 6f;
         [Tooltip("Oculta el panel grande mientras se esta soldando; queda solo el HUD compacto.")]
         public bool HideWhileRunning = true;
 
@@ -94,6 +103,9 @@ namespace FrankaVR.V6
             SafeDestroy(bg.GetComponent<Collider>());
             bg.GetComponent<Renderer>().sortingOrder = -10;
             Shader sh = Shader.Find("Sprites/Default");
+            // Fondo y botones encima de la escena: sin esto la mesa o el robot atraviesan el panel.
+            Shader panelShader = Resources.Load<Shader>("FrankaVRUIPanel");
+            if (panelShader != null) sh = panelShader;
             if (sh != null)
             {
                 _bgMat = new Material(sh); _bgMat.color = new Color(0.025f, 0.035f, 0.05f, 0.88f);
@@ -115,6 +127,8 @@ namespace FrankaVR.V6
             GazeButton.CreateUI(_root, "EXAMEN", new Vector3(0f,-0.32f,-0.014f), 0.27f, () => Course.StartExam(), _bgMat);
             GazeButton.CreateUI(_root, "MENU", new Vector3(0.30f,-0.32f,-0.014f), 0.27f, () => Course.BackToMenu(), _bgMat);
             GazeButton.CreateUI(_root, "CONTROLES", new Vector3(0f,-0.395f,-0.014f), 0.57f, () => SetControlsOpen(true), _bgMat);
+            // Mismo criterio que el documento CONTROLES: el orden transparente va por sortingOrder.
+            foreach (Renderer r in root.GetComponentsInChildren<Renderer>(true)) r.sortingOrder += 1000;
             BuildControlsDocument(sh);
         }
 
@@ -223,18 +237,14 @@ namespace FrankaVR.V6
             }
 
             bool shouldShow = !ControlsOpen && !(HideWhileRunning && Course != null && Course.Phase == CoursePhaseV5.Running);
-            if (_root.gameObject.activeSelf != shouldShow) _root.gameObject.SetActive(shouldShow);
+            if (_root.gameObject.activeSelf != shouldShow)
+            {
+                _root.gameObject.SetActive(shouldShow);
+                if (shouldShow) _snapNext = true; // al reaparecer, delante del jugador
+            }
             if (!shouldShow) return;
             _root.localScale = Vector3.one * scale;
-            Vector3 fwd = cam.forward; fwd.y = 0f; if (fwd.sqrMagnitude < 1e-6f) fwd = Vector3.forward; else fwd.Normalize();
-            Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
-            // Mantener el panel en el campo visual tambien cuando la cabeza mira abajo.
-            _root.position = FollowCameraYaw
-                ? cam.position + body.forward * Distance + body.right * (SideOffset * scale) + body.up * (VerticalOffset * scale)
-                : cam.position + fwd * Distance + right * SideOffset + Vector3.up * VerticalOffset;
-            _root.rotation = FollowCameraYaw
-                ? Quaternion.LookRotation(_root.position - cam.position, body.up)
-                : Quaternion.identity;
+            UpdateLazyFollow(cam, scale);
             // Rearmar los textos genera basura en cada cuadro (en el celular, tirones del GC):
             // solo al cambiar el estado del curso y, por las dudas, dos veces por segundo.
             int state = Course != null ? ((int)Course.Phase * 31 + Course.SelectedExercise) * 31 + (int)Course.Mode : -1;
@@ -248,6 +258,44 @@ namespace FrankaVR.V6
 
         int _textState = int.MinValue;
         float _nextText;
+        bool _snapNext = true, _moving;
+        float _outsideTime;
+        Vector3 _targetPos;
+
+        /// <summary>Vuelve a poner el panel delante del jugador (p. ej. tras recentrar Cardboard).</summary>
+        public void Recenter() => _snapNext = true;
+
+        /// Lazy follow: el panel queda fijo en el mundo (no tiembla con la cabeza ni se tuerce).
+        /// Solo vuelve delante si el jugador mira lejos un rato o se desplaza.
+        void UpdateLazyFollow(Transform cam, float scale)
+        {
+            Vector3 fwd = cam.forward; fwd.y = 0f;
+            fwd = fwd.sqrMagnitude < 1e-6f ? Vector3.forward : fwd.normalized;
+            Vector3 desired = cam.position + fwd * Distance + Vector3.up * (EyeHeightOffset * scale);
+
+            Vector3 toPanel = _root.position - cam.position; toPanel.y = 0f;
+            bool outside = toPanel.sqrMagnitude < 1e-6f
+                || Vector3.Angle(fwd, toPanel) > RecenterAngle
+                || Mathf.Abs(toPanel.magnitude - Distance) > RecenterDistance;
+            _outsideTime = outside ? _outsideTime + Time.unscaledDeltaTime : 0f;
+
+            if (_snapNext)
+            {
+                _snapNext = false; _moving = false;
+                _root.position = _targetPos = desired;
+            }
+            else if (_outsideTime >= RecenterDelay) { _moving = true; _targetPos = desired; }
+            else if (_moving && !outside) _targetPos = desired; // seguir afinando mientras se acomoda
+
+            if (_moving)
+            {
+                _root.position = Vector3.Lerp(_root.position, _targetPos, 1f - Mathf.Exp(-FollowSmoothing * Time.unscaledDeltaTime));
+                if ((_root.position - _targetPos).sqrMagnitude < 0.0004f) _moving = false;
+            }
+            // Siempre derecho y de frente al jugador (solo giro horizontal): se lee sin perspectiva.
+            Vector3 face = _root.position - cam.position; face.y = 0f;
+            if (face.sqrMagnitude > 1e-6f) _root.rotation = Quaternion.LookRotation(face, Vector3.up);
+        }
 
         void UpdateText()
         {

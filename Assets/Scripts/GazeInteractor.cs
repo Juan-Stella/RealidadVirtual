@@ -106,7 +106,14 @@ public class GazeInteractor : MonoBehaviour
         bool mobile = Application.platform == RuntimePlatform.Android;
         Ray ray = mobile ? new Ray(cam.position, cam.forward) : playerCamera.ScreenPointToRay(Input.mousePosition);
         float targetDistance = reticleDistance;
-        if (Physics.Raycast(ray, out RaycastHit info, maxDistance, InteractionMask, QueryTriggerInteraction.Collide))
+        // Los paneles (capa UI) se dibujan encima de la escena: sus botones tambien ganan la mirada
+        // aunque la mesa o el robot queden delante.
+        if (Physics.Raycast(ray, out RaycastHit uiHit, maxDistance, InteractionMask & (1 << 5), QueryTriggerInteraction.Collide))
+        {
+            hit = uiHit.collider.GetComponentInParent<GazeButton>();
+            if (hit != null) targetDistance = uiHit.distance;
+        }
+        if (hit == null && Physics.Raycast(ray, out RaycastHit info, maxDistance, InteractionMask, QueryTriggerInteraction.Collide))
         {
             hit = info.collider.GetComponentInParent<GazeButton>();
             if (hit != null) targetDistance = info.distance;
