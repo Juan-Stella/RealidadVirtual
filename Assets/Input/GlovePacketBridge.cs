@@ -35,6 +35,9 @@ namespace FrankaVR.Teleop
             // Mando ESP32 por Wi-Fi: receptor UDP y estado del mando junto al puente.
             if (Controller == null) Controller = FindAnyObjectByType<HandControllerInput>();
             if (Controller == null) Controller = gameObject.AddComponent<HandControllerInput>();
+            var gamepad = GetComponent<GamepadControllerInput>();
+            if (gamepad == null) gamepad = gameObject.AddComponent<GamepadControllerInput>();
+            gamepad.Controller = Controller;
             if (GetComponent<UdpControllerReceiver>() == null) gameObject.AddComponent<UdpControllerReceiver>();
             // Mando en un segundo celular (pagina web servida por la app, puerto 8080): mismo CTL.
             if (GetComponent<PhoneControllerServer>() == null) gameObject.AddComponent<PhoneControllerServer>();

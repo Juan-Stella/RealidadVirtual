@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 using System.Collections.Generic;
+using FrankaVR.Teleop;
 
 /// <summary>
 /// Locomocion confortable para Cardboard mediante estaciones.
@@ -89,7 +90,12 @@ public class ViewpointManager : MonoBehaviour
         if (GamepadControls)
         {
             var gp = Gamepad.current;
-            if (gp != null && gp.buttonWest.wasPressedThisFrame) Next();
+            if (gp != null && gp.startButton.wasPressedThisFrame)
+            {
+                // En la escena de soldadura, Options ya llega por HandControllerInput.
+                var gamepadInput = FindAnyObjectByType<GamepadControllerInput>();
+                if (gamepadInput == null || !gamepadInput.isActiveAndEnabled) Next();
+            }
         }
 
         if (KeyboardControls)

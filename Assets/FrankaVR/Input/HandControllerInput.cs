@@ -39,6 +39,8 @@ namespace FrankaVR.Teleop
         public int RejectedPackets;
 
         float _lastPacket = -999f;
+        float _lastGamepadActivity = -999f;
+        Quaternion _lastGamepadOrientation = Quaternion.identity;
         bool _pApproach, _pRetreat, _pOk, _pUndo, _pClear, _pCalibrate, _pView;
         bool _approach, _retreat, _ok, _undo, _clear, _view, _calibrateRequest;
         Quaternion _imu = Quaternion.identity, _zero = Quaternion.identity, _heading = Quaternion.identity;
@@ -50,7 +52,9 @@ namespace FrankaVR.Teleop
 
         /// Otra fuente tiene el mando: sus paquetes se ignoran (sin mezclar palanca, gatillo ni flancos).
         public bool BusyFor(string source) =>
-            Source.Length > 0 && source != Source && Time.unscaledTime - _lastPacket <= Mathf.Max(TimeoutSec, SourceHoldSec);
+            Source.Length > 0 && source != Source &&
+            Time.unscaledTime - (Source == GamepadControllerInput.SourceName ? _lastGamepadActivity : _lastPacket)
+                <= Mathf.Max(TimeoutSec, SourceHoldSec);
 
         public void OnPacket(float jx, float jy, bool trigger, bool approach, bool retreat, bool ok, bool undo,
                              bool clear, bool height, bool calibrate, bool view, bool imuValid, Quaternion imu) =>
@@ -60,7 +64,18 @@ namespace FrankaVR.Teleop
                              bool clear, bool height, bool calibrate, bool view, bool imuValid, Quaternion imu)
         {
             source = source ?? "";
+            bool gamepadActive = false;
+            if (source == GamepadControllerInput.SourceName)
+            {
+                // Los paquetes de reposo sostienen la orientacion, pero no reservan el mando.
+                bool tiltChanged = imuValid && !_lastGamepadOrientation.Equals(imu);
+                if (imuValid) _lastGamepadOrientation = imu;
+                gamepadActive = tiltChanged || trigger || approach || retreat || ok || undo || clear ||
+                    height || calibrate || view || Mathf.Abs(jx) > StickDeadzone || Mathf.Abs(jy) > StickDeadzone;
+                if (!gamepadActive && Source != source) return false;
+            }
             if (BusyFor(source)) { RejectedPackets++; return false; }
+            if (gamepadActive) _lastGamepadActivity = Time.unscaledTime;
             if (source != Source)
             {
                 // Cambio de fuente: los flancos arrancan de cero (un pulso viejo no se repite).
@@ -82,7 +97,12 @@ namespace FrankaVR.Teleop
             if (undo && !_pUndo) _undo = true;
             if (clear && !_pClear) _clear = true;
             if (view && !_pView) _view = true;
-            if (calibrate && !_pCalibrate) { _calibrateRequest = true; CardboardRecenterProxy.TryRecenter(); }
+            if (calibrate && !_pCalibrate)
+            {
+                if (source == GamepadControllerInput.SourceName) RequestHome();
+                else _calibrateRequest = true;
+                CardboardRecenterProxy.TryRecenter();
+            }
             _pApproach = approach; _pRetreat = retreat; _pOk = ok; _pUndo = undo;
             _pClear = clear; _pCalibrate = calibrate; _pView = view;
             return true;
@@ -101,7 +121,7 @@ namespace FrankaVR.Teleop
             if (Consume(ref _view))
             {
                 ViewpointManager views = FindAnyObjectByType<ViewpointManager>();
-                if (views != null) views.Next();
+                if (views != null && (Source != GamepadControllerInput.SourceName || views.GamepadControls)) views.Next();
             }
         }
 

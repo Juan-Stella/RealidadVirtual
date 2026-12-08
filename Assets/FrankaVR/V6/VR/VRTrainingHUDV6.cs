@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 using FrankaVR.Welding;
 using FrankaVR.Teleop;
 using FrankaVR.V5;
@@ -230,6 +231,8 @@ namespace FrankaVR.V6
             string phase = Course != null ? Course.PhaseLabel() : "SIMULADOR";
             string view = Viewpoints != null ? Viewpoints.CurrentLabel : "Vista";
             string input = HybridInput != null ? HybridInput.ActiveMotionSource : "Teclado";
+            var hand = HybridInput != null ? HybridInput.Controller : null;
+            bool gamepad = Gamepad.current != null && (input != "Mando" || hand?.Source == GamepadControllerInput.SourceName);
 
             string id = Course != null ? Course.CurrentOrderId : "--";
             SetText(_headline, id + "  ·  " + phase, Width * 0.90f, 0.045f);
@@ -254,7 +257,17 @@ namespace FrankaVR.V6
                     "Puntos correctos  " + Task.GoodPoints + "   Sin soldar  " + Task.UntouchedPoints;
             SetText(_metrics, metrics, Width * 0.90f, 0.085f);
 
-            if (OperatorMoveV6.Active)
+            if (gamepad)
+            {
+                string help;
+                if (OperatorMoveV6.Active) help = "MOVERSE · stick izq.: caminar (L1: altura) · mirá el piso + ✕: ir ahí";
+                else if (teaching) help = "Stick izq.: vista · stick der.: torcha · L1: altura · cruceta: inclinar · R2: grabar";
+                else if (running) help = "El robot repite la trayectoria · Círculo: abortar";
+                else if (Course != null && Course.Phase == CoursePhaseV5.Briefing) help = "R1: practicar · mirá un botón y pulsá ✕";
+                else help = "Stick izq.: caminar (L1: altura) · mirá un botón y pulsá ✕ · Options: vista";
+                SetText(_help, help, Width * 0.90f, 0.045f);
+            }
+            else if (OperatorMoveV6.Active)
             {
                 SetText(_help, input == "Mando"
                     ? "MOVERSE · mirá el piso + OK: ir ahí · palanca: caminar · MOVERSE: volver a soldar"
