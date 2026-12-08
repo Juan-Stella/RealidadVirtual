@@ -38,6 +38,11 @@ namespace FrankaVR.Teleop
             if (GetComponent<UdpControllerReceiver>() == null) gameObject.AddComponent<UdpControllerReceiver>();
             // Mando en un segundo celular (pagina web servida por la app, puerto 8080): mismo CTL.
             if (GetComponent<PhoneControllerServer>() == null) gameObject.AddComponent<PhoneControllerServer>();
+            // Traza de arranque: en el celular no habia NINGUNA linea propia en el logcat, ni de exito
+            // ni de error, asi que no se sabia si este Awake llegaba hasta aca. Con esto se ve.
+            Debug.Log("[Mando] GlovePacketBridge listo: mando=" + (Controller != null) +
+                      " udp=" + (GetComponent<UdpControllerReceiver>() != null) +
+                      " celular=" + (GetComponent<PhoneControllerServer>() != null));
         }
 
         /// Paquetes del mando ESP32 (UDP) o del guante BLE.

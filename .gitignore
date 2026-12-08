@@ -82,3 +82,7 @@ crashlytics-build.properties
 # StreamingAssets autogenerados de Android
 /[Aa]ssets/[Ss]treamingAssets/aa.meta
 /[Aa]ssets/[Ss]treamingAssets/aa/*
+
+# Generados por el paquete de Performance Testing al compilar
+Assets/Resources/PerformanceTestRun*.json
+Assets/Resources/PerformanceTestRun*.json.meta
