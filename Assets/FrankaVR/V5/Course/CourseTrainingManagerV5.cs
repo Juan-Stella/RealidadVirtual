@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using FrankaVR.Welding;
 
 namespace FrankaVR.V5
@@ -87,6 +88,11 @@ namespace FrankaVR.V5
                 FinishExercise();
             if (Recorder != null) Recorder.SetTrailVisible(Phase != CoursePhaseV5.Selection);
             ControllerActions();
+            if (Gamepad.current?.rightShoulder.wasPressedThisFrame == true)
+            {
+                if (Phase == CoursePhaseV5.Briefing) StartTraining();
+                else if (Phase == CoursePhaseV5.Running && Mode == CourseModeV5.Training) FinishExercise();
+            }
 
             if (!KeyboardShortcuts) return;
 

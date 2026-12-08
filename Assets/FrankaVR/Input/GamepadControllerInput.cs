@@ -19,9 +19,9 @@ namespace FrankaVR.Teleop
 
             bool calibrate = gamepad.buttonNorth.isPressed;
             if (calibrate) _orientation = Quaternion.identity;
-            else UpdateTilt(gamepad.rightStick.ReadValue());
+            else UpdateTilt(gamepad.dpad.ReadValue());
 
-            Vector2 stick = gamepad.leftStick.ReadValue();
+            Vector2 stick = gamepad.rightStick.ReadValue();
             Controller.OnPacket(SourceName, stick.x, stick.y,
                 trigger: gamepad.rightTrigger.isPressed,
                 approach: gamepad.buttonWest.isPressed,
@@ -36,15 +36,15 @@ namespace FrankaVR.Teleop
                 imu: _orientation);
         }
 
-        void UpdateTilt(Vector2 stick)
+        void UpdateTilt(Vector2 direction)
         {
-            if (stick == Vector2.zero) return;
+            if (direction == Vector2.zero) return;
 
-            // Arriba gira en X+ y derecha en Z-, a velocidad proporcional al stick.
+            // Arriba gira en X+ y derecha en Z-.
             // Premultiplicar aplica ambos giros en ejes fijos.
             float step = TiltSpeed * Mathf.Min(Time.unscaledDeltaTime, 0.1f);
-            Quaternion next = (Quaternion.AngleAxis(-stick.x * step, Vector3.forward) *
-                               Quaternion.AngleAxis(stick.y * step, Vector3.right) * _orientation).normalized;
+            Quaternion next = (Quaternion.AngleAxis(-direction.x * step, Vector3.forward) *
+                               Quaternion.AngleAxis(direction.y * step, Vector3.right) * _orientation).normalized;
             if (Quaternion.Angle(Quaternion.identity, next) <= TiltLimit) _orientation = next;
         }
     }

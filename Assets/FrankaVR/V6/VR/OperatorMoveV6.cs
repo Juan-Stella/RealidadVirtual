@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 using FrankaVR.Teleop;
 
 namespace FrankaVR.V6
@@ -6,7 +7,7 @@ namespace FrankaVR.V6
     /// <summary>
     /// Boton MOVERSE: el operario se acomoda alrededor de la pieza.
     /// Activo: mirar el piso y tocar la pantalla (OK en el mando, clic en la PC) lleva hasta ahi;
-    /// la palanca del mando o WASD caminan. Mientras tanto la torcha no se mueve ni graba.
+    /// la palanca del mando Wi-Fi o WASD caminan. El gamepad tiene su propio stick para caminar.
     /// </summary>
     public class OperatorMoveV6 : MonoBehaviour
     {
@@ -69,25 +70,32 @@ namespace FrankaVR.V6
                 _marker.gameObject.SetActive(_hasTarget);
                 if (_hasTarget) _marker.position = _target + Vector3.up * 0.01f;
             }
-            if (!show) return;
+            if (PlayerCamera == null) return;
+            if (show)
+            {
+                if (_hand == null && Time.unscaledTime >= _nextSearch)
+                { _nextSearch = Time.unscaledTime + 1f; _hand = FindAnyObjectByType<HandControllerInput>(); }
+                if (_gaze == null) _gaze = FindAnyObjectByType<GazeInteractor>();
+                bool overButton = _gaze != null && _gaze.Current != null;
 
-            if (_hand == null && Time.unscaledTime >= _nextSearch)
-            { _nextSearch = Time.unscaledTime + 1f; _hand = FindAnyObjectByType<HandControllerInput>(); }
-            if (_gaze == null) _gaze = FindAnyObjectByType<GazeInteractor>();
-            bool overButton = _gaze != null && _gaze.Current != null;
-
-            bool tap = !overButton && Input.GetMouseButtonDown(0) && Application.platform != RuntimePlatform.Android;
+                bool tap = !overButton && Input.GetMouseButtonDown(0) && Application.platform != RuntimePlatform.Android;
 #if UNITY_ANDROID && !UNITY_EDITOR
-            tap |= !overButton && Google.XR.Cardboard.Api.IsTriggerPressed;
+                tap |= !overButton && Google.XR.Cardboard.Api.IsTriggerPressed;
 #endif
-            if (tap) Jump();
+                if (tap) Jump();
+            }
 
-            Vector2 walk = Vector2.zero;
-            if (Input.GetKey(KeyCode.W)) walk.y += 1f;
-            if (Input.GetKey(KeyCode.S)) walk.y -= 1f;
-            if (Input.GetKey(KeyCode.D)) walk.x += 1f;
-            if (Input.GetKey(KeyCode.A)) walk.x -= 1f;
-            if (_hand != null && _hand.Connected && _hand.Stick.sqrMagnitude > 0.02f) walk = _hand.Stick;
+            var gamepad = Gamepad.current;
+            Vector2 walk = gamepad != null ? gamepad.leftStick.ReadValue() : Vector2.zero;
+            if (show && walk == Vector2.zero)
+            {
+                if (Input.GetKey(KeyCode.W)) walk.y += 1f;
+                if (Input.GetKey(KeyCode.S)) walk.y -= 1f;
+                if (Input.GetKey(KeyCode.D)) walk.x += 1f;
+                if (Input.GetKey(KeyCode.A)) walk.x -= 1f;
+                if (_hand != null && _hand.Connected && _hand.Source != GamepadControllerInput.SourceName &&
+                    _hand.Stick.sqrMagnitude > 0.02f) walk = _hand.Stick;
+            }
             if (walk.sqrMagnitude > 0f) Walk(Vector2.ClampMagnitude(walk, 1f) * WalkSpeed * Time.deltaTime);
         }
 
