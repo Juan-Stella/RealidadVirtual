@@ -336,7 +336,23 @@ public static class FrankaVRProjectChecks
             "El puntero no alcanza el boton de ejercicio");
         selector.Activate();
         Require(course.SelectedExercise == 1 && course.Phase == CoursePhaseV5.Briefing, "Boton no selecciona el segundo trabajo");
+        course.BackToMenu();
+        for (int i = 0; i < 3; i++) yield return null;
+        GazeButton doorSelector = null;
+        foreach (GazeButton button in UnityEngine.Object.FindObjectsByType<GazeButton>())
+            if (button.label == "P1 · PUERTA DE AUTO") doorSelector = button;
+        Require(doorSelector != null && doorSelector.GetComponent<Collider>().isTrigger, "Falta el botón de puerta de auto");
+        Physics.SyncTransforms();
+        Require(Physics.Raycast(Camera.main.transform.position, (doorSelector.transform.position - Camera.main.transform.position).normalized,
+            out RaycastHit doorHit, 5f, 1 << 5, QueryTriggerInteraction.Collide) &&
+            doorHit.collider.GetComponent<GazeButton>() == doorSelector, "El puntero no alcanza el botón de puerta");
+        doorSelector.Activate();
+        Require(course.Phase == CoursePhaseV5.Briefing && task.WorkOrderId == "P1" &&
+            factory.CurrentRoot.Find("Door_Skin") != null, "El botón no carga el ejercicio de puerta");
+        Transform doorRoot = factory.CurrentRoot;
         course.BackToMenu(); course.SelectExercise(0); course.BackToMenu();
+        Require(task.WorkOrderId == "M1" && factory.CurrentRoot.Find("Bracket_Base") != null &&
+            !doorRoot.gameObject.activeInHierarchy, "Volver a la ménsula deja la puerta superpuesta");
         var navigator = One<DesktopNavigatorV6>();
         float originalFov = Camera.main.fieldOfView;
         Vector3 rigPosition = navigator.RigRoot.position;

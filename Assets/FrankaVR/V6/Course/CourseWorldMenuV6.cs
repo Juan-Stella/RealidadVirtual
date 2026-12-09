@@ -299,7 +299,7 @@ namespace FrankaVR.V6
 
         void UpdateText()
         {
-            SetText(_title, "CELDA MIG · MÉNSULA", 0.88f, 0.055f);
+            SetText(_title, "CELDA MIG · SOLDADURA", 0.88f, 0.055f);
             if (Course != null && Course.SelectedOrder != null)
             {
                 SetText(_exercise, Course.SelectedOrder.Id + "  ·  " + Course.SelectedOrder.Title + "\n" + Course.PhaseLabel(), 0.88f, 0.085f);

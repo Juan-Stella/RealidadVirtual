@@ -4,7 +4,7 @@ using FrankaVR.Welding;
 namespace FrankaVR.V5
 {
     /// <summary>
-    /// Genera las piezas de practica N1..N5 con geometria simple y barata para mobile.
+    /// Genera las piezas de practica con geometria simple para mobile.
     /// Mantiene la superficie de trabajo cerca de la altura de la Chapa original para no
     /// cambiar el alcance del Panda que ya fue calibrado.
     /// </summary>
@@ -54,7 +54,7 @@ namespace FrankaVR.V5
         Transform _start;
         Transform _end;
         Transform _circleCenter;
-        Material _steelMat, _edgeMat, _supportMat, _clampMat;
+        Material _steelMat, _edgeMat, _supportMat, _clampMat, _doorPaintMat;
         readonly System.Collections.Generic.List<Mesh> _generatedMeshes = new System.Collections.Generic.List<Mesh>();
         int _workpieceLayer;
         float _referenceTopY;
@@ -162,6 +162,7 @@ namespace FrankaVR.V5
                 case JointType.LapJoint:    BuildLapJoint(order); break;
                 case JointType.PipeButt:    BuildPipe(order); break;
                 case JointType.BracketFillet: BuildBracket(order); break;
+                case JointType.DoorLap:     BuildDoor(order); break;
                 default:                    BuildBeadOnPlate(order); break;
             }
 
@@ -290,6 +291,93 @@ namespace FrankaVR.V5
                 MakeClamp(new Vector3(c.x + BracketBaseLength * 0.5f - 0.025f, top, c.z + side * (BracketWidth * 0.5f - 0.03f)));
         }
 
+        void BuildDoor(WorkOrder order)
+        {
+            // Soporte inclinado: la cara de soldadura queda dentro del rango angular del Panda.
+            Vector3 origin = new Vector3(_referenceCenter.x + 0.035f, _referenceTopY + 0.014f, _referenceCenter.z);
+            Vector3 normal = Quaternion.AngleAxis(-24f, Vector3.forward) * Vector3.up;
+            Vector3 uphill = Vector3.Cross(Vector3.forward, normal).normalized;
+            Quaternion rotation = Quaternion.LookRotation(normal, uphill);
+            Vector3 At(float across, float rise, float depth = 0f) => origin + rotation * new Vector3(across, rise, depth);
+
+            void Panel(string name, float across, float rise, float depth, Vector3 size, Material material, bool collider)
+            {
+                MakeBox(name, At(across, rise, depth), size, material, collider).transform.rotation = rotation;
+            }
+
+            void FrameBar(string name, Vector2 from, Vector2 to)
+            {
+                Vector3 a = At(from.x, from.y), b = At(to.x, to.y);
+                GameObject bar = MakeBox(name, (a + b) * 0.5f,
+                    new Vector3(0.024f, (b - a).magnitude + 0.01f, 0.022f), _doorPaintMat, true);
+                bar.transform.rotation = Quaternion.LookRotation(normal, b - a);
+            }
+
+            Vector2[] skin =
+            {
+                new Vector2(-0.25f, 0f), new Vector2(0.23f, 0f), new Vector2(0.28f, 0.035f),
+                new Vector2(0.28f, 0.22f), new Vector2(-0.28f, 0.22f), new Vector2(-0.28f, 0.04f)
+            };
+            MakeDoorSkin(origin, rotation, skin);
+            FrameBar("Door_WindowFront", new Vector2(-0.27f, 0.22f), new Vector2(-0.16f, 0.38f));
+            FrameBar("Door_WindowTop", new Vector2(-0.16f, 0.38f), new Vector2(0.20f, 0.38f));
+            FrameBar("Door_WindowRear", new Vector2(0.20f, 0.38f), new Vector2(0.27f, 0.22f));
+            Panel("Door_WindowSill", 0f, 0.216f, 0.006f, new Vector3(0.53f, 0.014f, 0.015f), _edgeMat, true);
+            Panel("Door_Handle", 0.19f, 0.171f, 0.011f, new Vector3(0.095f, 0.021f, 0.020f), _edgeMat, true);
+            Panel("Door_HandleInsert", 0.19f, 0.174f, 0.022f, new Vector3(0.067f, 0.008f, 0.004f), _steelMat, false);
+
+            float patchThickness = order.ThicknessMm * 0.001f;
+            const float patchLowerEdge = 0.143f;
+            const float patchHeight = 0.050f;
+            Panel("Door_OverlapPatch", 0f, patchLowerEdge + patchHeight * 0.5f, patchThickness * 0.5f,
+                new Vector3(order.SeamLengthM + 0.035f, patchHeight, patchThickness), _steelMat, true);
+            float halfSeam = order.SeamLengthM * 0.5f;
+            SetSeam(At(-halfSeam, patchLowerEdge - 0.001f, 0.001f),
+                At(halfSeam, patchLowerEdge - 0.001f, 0.001f), normal);
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float across = side * 0.20f;
+                Vector3 foot = At(across, 0.04f);
+                foot.y = _referenceTopY - 0.003f;
+                MakeBox("Door_StandFoot", foot, new Vector3(0.17f, 0.010f, 0.059f), _supportMat, true);
+                Vector3 brace = At(across, 0.105f, -0.014f);
+                float height = brace.y - _referenceTopY;
+                MakeBox("Door_StandBrace", new Vector3(brace.x, _referenceTopY + height * 0.5f, brace.z),
+                    new Vector3(0.026f, height, 0.034f), _supportMat, true);
+            }
+        }
+
+        void MakeDoorSkin(Vector3 origin, Quaternion rotation, Vector2[] outline)
+        {
+            const float shellDepth = 0.016f;
+            int count = outline.Length;
+            var vertices = new Vector3[count * 2];
+            var triangles = new System.Collections.Generic.List<int>();
+            for (int i = 0; i < count; i++)
+            {
+                vertices[i] = new Vector3(outline[i].x, outline[i].y, 0f);
+                vertices[i + count] = vertices[i] - Vector3.forward * shellDepth;
+                int next = (i + 1) % count;
+                triangles.AddRange(new[] { i, i + count, next + count, i, next + count, next });
+            }
+            for (int i = 1; i < count - 1; i++)
+                triangles.AddRange(new[] { 0, i, i + 1, count, count + i + 1, count + i });
+
+            var mesh = new Mesh { name = "Door_Skin_Mesh", vertices = vertices, triangles = triangles.ToArray() };
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            var skin = new GameObject("Door_Skin") { layer = _workpieceLayer };
+            skin.transform.SetParent(_root, true);
+            skin.transform.SetPositionAndRotation(origin, rotation);
+            skin.AddComponent<MeshFilter>().sharedMesh = mesh;
+            skin.AddComponent<MeshRenderer>().sharedMaterial = _doorPaintMat;
+            var collider = skin.AddComponent<MeshCollider>();
+            collider.convex = true;
+            collider.sharedMesh = mesh;
+            _generatedMeshes.Add(mesh);
+        }
+
         void SetSeam(Vector3 start, Vector3 end, Vector3 normal)
         {
             Vector3 dir = (end - start).normalized;
@@ -368,7 +456,7 @@ namespace FrankaVR.V5
             Seam.ThicknessMm = o.ThicknessMm;
             Seam.IdealTravelAngle = o.IdealTravelAngle;
             // Invertir el avance invierte el lado (n x t): mismo lado fisico de inclinacion.
-            Seam.ReverseWorkSide = o.Shape == SeamShape.Line && WeldTowardRobot && o.Joint != JointType.BracketFillet;
+            Seam.ReverseWorkSide = o.Shape == SeamShape.Line && WeldTowardRobot && o.Joint != JointType.BracketFillet && o.Joint != JointType.DoorLap;
             Seam.IdealWorkAngle = Seam.ReverseWorkSide ? -o.IdealWorkAngle : o.IdealWorkAngle;
             Seam.AngleToleranceDeg = o.AngleToleranceDeg;
 
@@ -404,6 +492,8 @@ namespace FrankaVR.V5
             if (_steelMat.HasProperty("_Glossiness")) _steelMat.SetFloat("_Glossiness", 0.30f);
             if (_supportMat.HasProperty("_Metallic")) _supportMat.SetFloat("_Metallic", 0.55f);
             if (_supportMat.HasProperty("_Glossiness")) _supportMat.SetFloat("_Glossiness", 0.20f);
+            _doorPaintMat = new Material(_steelMat) { name = "V5_DoorPaint", color = new Color(0.07f, 0.27f, 0.44f) };
+            if (_doorPaintMat.HasProperty("_Metallic")) _doorPaintMat.SetFloat("_Metallic", 0.28f);
         }
 
         GameObject MakeBox(string name, Vector3 pos, Vector3 scale, Material mat, bool collider)
@@ -482,6 +572,7 @@ namespace FrankaVR.V5
             if (_edgeMat != null) SafeDestroy(_edgeMat);
             if (_supportMat != null) SafeDestroy(_supportMat);
             if (_clampMat != null) SafeDestroy(_clampMat);
+            if (_doorPaintMat != null) SafeDestroy(_doorPaintMat);
             foreach (Mesh mesh in _generatedMeshes) if (mesh != null) SafeDestroy(mesh);
         }
 

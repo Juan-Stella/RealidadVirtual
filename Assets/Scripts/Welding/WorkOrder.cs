@@ -9,7 +9,8 @@ namespace FrankaVR.Welding
         FilletT,     // junta en T (filete), angulo de trabajo 45 grados
         LapJoint,    // solape de chapa fina
         PipeButt,    // junta circunferencial de caño
-        BracketFillet // filete de la mensula con cartelas (SeamIndex elige la costura)
+        BracketFillet, // filete de la mensula con cartelas (SeamIndex elige la costura)
+        DoorLap        // solape de un parche de chapa en una puerta de auto
     }
 
     public enum SeamShape { Line, Circle }
@@ -47,8 +48,7 @@ namespace FrankaVR.Welding
         public float MinScoreToPass = 70f;
         public float TimeLimitSec = 180f;
 
-        /// Trabajos actuales: las tres costuras de filete de una mensula con cartelas.
-        /// La normal de cada costura es la bisectriz de la esquina: angulo de trabajo ideal 0.
+        /// Ejercicios actuales de la celda MIG: ménsula con cartelas y puerta de auto.
         public static WorkOrder[] Catalog => new[]
         {
             new WorkOrder{
@@ -73,6 +73,14 @@ namespace FrankaVR.Welding
                 ThicknessMm=8f, SeamLengthM=0.10f,
                 IdealTravelAngle=10f, IdealWorkAngle=0f, AngleToleranceDeg=10f,
                 RecommendedElectrode="ER70S-6 1.0 · Ar/CO2", RecommendedAmps=160f, RecommendedSpeedMmS=6f,
+                MinScoreToPass=70f, TimeLimitSec=0f },
+
+            new WorkOrder{
+                Id="P1", Title="Puerta de auto", Joint=JointType.DoorLap, Shape=SeamShape.Line,
+                Brief="Soldá el borde inferior del parche bajo la ventanilla. Recorré la junta de solape marcada y mantené el arco corto sobre la chapa.",
+                ThicknessMm=2f, SeamLengthM=0.12f,
+                IdealTravelAngle=10f, IdealWorkAngle=0f, AngleToleranceDeg=12f,
+                RecommendedElectrode="ER70S-6 0.8 · CO2", RecommendedAmps=90f, RecommendedSpeedMmS=7f,
                 MinScoreToPass=70f, TimeLimitSec=0f },
         };
 
