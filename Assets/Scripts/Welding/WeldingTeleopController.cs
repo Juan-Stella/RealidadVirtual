@@ -475,7 +475,10 @@ namespace FrankaVR.Welding
                 // Libre: misma direccion que el operario, pero a velocidad de soldadura (no la de traslado).
                 bool fine = _keyboard != null && _keyboard.Fine, fast = _keyboard != null && _keyboard.Fast;
                 float speed = _analog > 0f ? WeldTravelFast : fine ? WeldTravelFine : fast ? WeldTravelFast : WeldTravelSpeed;
-                rate = cmd.MoveClutch ? ToWorldRate(cmd.TranslationRate) * speed : Vector3.zero;
+                // Solo la direccion de la orden: el teclado ya la achica con Espacio y quedaba casi en cero.
+                Vector3 dir = cmd.TranslationRate.sqrMagnitude > 1e-12f ? cmd.TranslationRate.normalized : Vector3.zero;
+                float amount = _analog > 0f ? Mathf.Clamp01(_analog) : 1f;
+                rate = cmd.MoveClutch ? ToWorldRate(dir) * speed * amount : Vector3.zero;
             }
             if (Retracting)
             {
