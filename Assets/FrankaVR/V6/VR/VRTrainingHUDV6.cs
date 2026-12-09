@@ -27,16 +27,6 @@ namespace FrankaVR.V6
         public float HorizontalOffset = 0.60f;
         public float Width = 1.18f;
         public float Height = 0.35f;
-        [Header("Atriles fijos en la celda")]
-        [Tooltip("Durante el ejercicio el HUD queda en uno de dos atriles a los costados de la pieza, en vez de " +
-                 "seguir al cuerpo: asi no se mete entre los ojos y la soldadura al acomodarse.")]
-        public bool FixedStations = true;
-        [Tooltip("Separacion de cada atril respecto de la costura, hacia el costado (m).")]
-        public float StationSide = 0.85f;
-        [Tooltip("Corrimiento de los atriles hacia el operario (m); negativo los lleva a la altura del fondo de la mesa.")]
-        public float StationBack = -0.15f;
-        [Tooltip("Si visto desde los ojos el atril queda a menos de estos grados de la pieza, se usa el otro.")]
-        public float StationClearDeg = 22f;
         [Tooltip("Compatibilidad: ponerlo en true abre el documento de CONTROLES (CourseWorldMenuV6).")]
         public bool ShowHelpDuringRunning = false;
 
@@ -204,57 +194,6 @@ namespace FrankaVR.V6
             return tm;
         }
 
-        Vector3 _workCenter, _stationAxis, _stationPos;
-        bool _stationInit;
-        int _station = 1;
-        float _blockedTime;
-
-        void PlaceHud(Transform cam, Transform body, float scale)
-        {
-            bool fixedHud = FixedStations && Course != null && Course.Phase == CoursePhaseV5.Running &&
-                Task != null && Task.Seam != null && Task.Seam.Count > 1;
-            if (!fixedHud)
-            {
-                _stationInit = false;
-                _root.localScale = Vector3.one * scale;
-                _root.position = cam.position + body.forward * Distance + body.up * (VerticalOffset * scale) + body.right * (HorizontalOffset * scale);
-                _root.rotation = Quaternion.LookRotation(_root.position - cam.position, body.up);
-                return;
-            }
-            Vector3 eye = cam.position;
-            Vector3 work = Task.Seam.PointAt(Task.Seam.Count / 2);
-            bool snap = !_stationInit || (work - _workCenter).sqrMagnitude > 0.0025f;
-            if (snap)
-            {
-                // Ejes fijos al empezar el ejercicio, segun la vista hacia la pieza; arranca a la derecha.
-                _workCenter = work;
-                Vector3 toWork = Vector3.ProjectOnPlane(work - eye, Vector3.up);
-                if (toWork.sqrMagnitude < 1e-4f) toWork = Vector3.ProjectOnPlane(cam.forward, Vector3.up);
-                _stationAxis = toWork.normalized;
-                _station = 1;
-                _blockedTime = 0f;
-                _stationInit = true;
-            }
-            Vector3 Station(int side)
-            {
-                Vector3 p = _workCenter + Vector3.Cross(Vector3.up, _stationAxis) * (side * StationSide) - _stationAxis * StationBack;
-                p.y = eye.y - 0.22f; // a la altura de los ojos, siga o no agachado el operario
-                return p;
-            }
-            // Un atril estorba si, visto desde los ojos, queda delante de la pieza o demasiado cerca de la cara.
-            bool Clear(Vector3 p) => Vector3.Angle(p - eye, work - eye) > StationClearDeg && (p - eye).sqrMagnitude > 0.36f;
-            bool currentClear = Clear(Station(_station));
-            _blockedTime = currentClear ? 0f : _blockedTime + Time.unscaledDeltaTime;
-            if (_blockedTime > 0.4f && Clear(Station(-_station))) { _station = -_station; _blockedTime = 0f; }
-
-            Vector3 target = Station(_station);
-            _stationPos = snap ? target : Vector3.Lerp(_stationPos, target, 1f - Mathf.Exp(-6f * Time.unscaledDeltaTime));
-            _root.position = _stationPos;
-            _root.rotation = Quaternion.LookRotation(_stationPos - eye, Vector3.up);
-            // Mas lejos que el HUD original: se agranda para leerse igual.
-            _root.localScale = Vector3.one * scale * Mathf.Clamp(Vector3.Distance(eye, _stationPos) / Distance, 1f, 1.8f);
-        }
-
         void LateUpdate()
         {
             if (_root == null || PlayerCamera == null) return;
@@ -265,7 +204,9 @@ namespace FrankaVR.V6
             Transform cam = PlayerCamera.transform;
             Transform body = Application.platform == RuntimePlatform.Android && cam.parent != null ? cam.parent : cam;
             float scale = Navigator != null ? Navigator.InterfaceScale : 1f;
-            PlaceHud(cam, body, scale);
+            _root.localScale = Vector3.one * scale;
+            _root.position = cam.position + body.forward * Distance + body.up * (VerticalOffset * scale) + body.right * (HorizontalOffset * scale);
+            _root.rotation = Quaternion.LookRotation(_root.position - cam.position, body.up);
             bool index = Course != null && Course.UsesPipeIndexer && Course.Phase == CoursePhaseV5.Running;
             _pipeBack.gameObject.SetActive(index);
             _pipeForward.gameObject.SetActive(index);
