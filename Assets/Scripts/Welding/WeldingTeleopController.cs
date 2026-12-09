@@ -105,7 +105,10 @@ namespace FrankaVR.Welding
         public float MaxTurnLeadDeg = 3f;
 
         [Header("Soldadura sobre la costura (teclado)")]
-        [Tooltip("Con Espacio cerca de la costura, las teclas avanzan/desplazan sobre la junta.")]
+        [Tooltip("Guia forzada: con el gatillo cerca de la costura la punta queda atada a la junta y se centra sola. " +
+                 "Apagada (por defecto) la punta va donde la lleve el operario: puede desviarse y el puntaje lo refleja.")]
+        public bool GuidedWelding = false;
+        [Tooltip("Con la guia activa y Espacio cerca de la costura, las teclas avanzan/desplazan sobre la junta.")]
         public bool SeamLockWhileArcing = true;
         public float SeamLockRadius = 0.03f;
         public float WeldTravelSpeed = 0.004f, WeldTravelFast = 0.007f, WeldTravelFine = 0.002f;
@@ -460,12 +463,19 @@ namespace FrankaVR.Welding
             SeamLocked = false;
             bool playing = PlaybackStep(actual, dt, ref axis);
             if (playing) rate = Vector3.zero;
-            if (SeamLockWhileArcing && cmd.SparkHeld && !playing && !Approaching && !Retracting && Task != null &&
+            if (GuidedWelding && SeamLockWhileArcing && cmd.SparkHeld && !playing && !Approaching && !Retracting && Task != null &&
                 Task.State == SessionState.Running && NearestSeam(_physicalTarget, out Vector3 sp, out Vector3 sn, out Vector3 st) &&
                 Vector3.Distance(sp, _physicalTarget) < SeamLockRadius)
             {
                 SeamLocked = true;
                 rate = SeamRate(cmd.MoveClutch ? cmd.TranslationRate : Vector3.zero, sn, st, dt);
+            }
+            else if (cmd.SparkHeld && !playing && !Approaching && !Retracting && Task != null && Task.State == SessionState.Running)
+            {
+                // Libre: misma direccion que el operario, pero a velocidad de soldadura (no la de traslado).
+                bool fine = _keyboard != null && _keyboard.Fine, fast = _keyboard != null && _keyboard.Fast;
+                float speed = _analog > 0f ? WeldTravelFast : fine ? WeldTravelFine : fast ? WeldTravelFast : WeldTravelSpeed;
+                rate = cmd.MoveClutch ? ToWorldRate(cmd.TranslationRate) * speed : Vector3.zero;
             }
             if (Retracting)
             {
@@ -564,7 +574,7 @@ namespace FrankaVR.Welding
                 _physicalTarget = actual + Vector3.ClampMagnitude(_physicalTarget - actual, MaximumManualLead);
                 _physicalTarget = SeamLocked ? SeamStep(_physicalTarget, dt) : _physicalTarget + rate * dt;
             }
-            if (CenteringAvailable && !playing && !Approaching && !Retracting && cmd.SparkHeld && !Torch.Stuck &&
+            if (GuidedWelding && CenteringAvailable && !playing && !Approaching && !Retracting && cmd.SparkHeld && !Torch.Stuck &&
                 NearestSeam(_physicalTarget, out Vector3 point, out Vector3 normal, out Vector3 tangent))
             {
                 Vector3 hand = -Torch.PointingDir;

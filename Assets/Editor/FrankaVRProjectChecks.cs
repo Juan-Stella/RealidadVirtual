@@ -589,6 +589,7 @@ public static class FrankaVRProjectChecks
         var hand = One<HandControllerInput>();
         Require(udp.Listening, "El receptor UDP no abrio el puerto " + udp.ListenPort + ": " + udp.LastError);
         teleop.enabled = true;
+        teleop.GuidedWelding = true; // prueba el cableado del mando con la guia opcional
         course.BackToMenu(); course.SelectExercise(0); course.StartTraining();
         for (int i = 0; i < 5; i++) yield return null;
         WeldPathRecorder recorder = course.Recorder;
@@ -857,6 +858,7 @@ public static class FrankaVRProjectChecks
     static IEnumerator AuditFullSeam(CourseTrainingManagerV5 course, WeldingTaskManager task,
         WeldingTeleopController teleop, WeldingTorch torch)
     {
+        teleop.GuidedWelding = true; // estas auditorias recorren la costura con la guia opcional
         course.BackToMenu(); course.SelectExercise(0);
         if (UnityEditor.SessionState.GetBool(SeamExamKey, false)) course.StartExam(); else course.StartTraining();
         for (int i = 0; i < 3; i++) yield return null;
@@ -961,6 +963,7 @@ public static class FrankaVRProjectChecks
     static IEnumerator AuditTipControl(CourseTrainingManagerV5 course, WeldingTaskManager task,
         WeldingTeleopController teleop, WeldingTorch torch)
     {
+        teleop.GuidedWelding = true; // estas auditorias recorren la costura con la guia opcional
         teleop.enabled = false;
         course.BackToMenu(); course.SelectExercise(0); course.StartTraining();
         for (int i = 0; i < 3; i++) yield return null;

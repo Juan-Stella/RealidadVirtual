@@ -277,13 +277,14 @@ namespace FrankaVR.V6
             {
                 // Con el mando ESP32 (lentes puestos) se muestran sus botones, no el teclado.
                 if (!teaching) SetText(_help, "El robot repite tu trayectoria con arco · RETIRAR: abortar", Width * 0.90f, 0.045f);
-                else if (_teleop != null && _teleop.SeamLocked) SetText(_help, "GRABANDO · palanca: avanzar (más palanca, más rápido) · apretada: distancia · inclinar el mando: ángulos", Width * 0.90f, 0.045f);
+                else if (_teleop != null && (_teleop.SeamLocked || _teleop.TriggerHeld)) SetText(_help, "GRABANDO · palanca: mover la punta (más palanca, más rápido) · apretada: distancia · inclinar el mando: ángulos", Width * 0.90f, 0.045f);
                 else SetText(_help, "ACERCAR: ir al inicio · gatillo: grabar · DESHACER (largo: borrar) · OK: ejecutar o elegir lo que mirás", Width * 0.90f, 0.045f);
             }
             else if (running)
             {
                 if (!teaching) SetText(_help, "El robot repite tu trayectoria con arco · C: abortar", Width * 0.90f, 0.045f);
-                else if (_teleop != null && _teleop.SeamLocked) SetText(_help, "GRABANDO · " + _teleop.SeamHelp, Width * 0.90f, 0.045f);
+                else if (_teleop != null && (_teleop.SeamLocked || _teleop.TriggerHeld)) SetText(_help, "GRABANDO · " +
+                    (_teleop.SeamLocked ? _teleop.SeamHelp : "WASD: mover la punta · Q/E: distancia · I/K/J/L: ángulos"), Width * 0.90f, 0.045f);
                 else SetText(_help, "B: ir al inicio · " + (Course.Mode == CourseModeV5.Training ? "V: ángulo · " : "") +
                     "Espacio: grabar · Z: deshacer · R: borrar · Enter: ejecutar · F1: controles", Width * 0.90f, 0.045f);
             }
