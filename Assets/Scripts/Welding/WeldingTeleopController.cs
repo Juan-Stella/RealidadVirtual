@@ -111,6 +111,9 @@ namespace FrankaVR.Welding
         [Tooltip("Con la guia activa y Espacio cerca de la costura, las teclas avanzan/desplazan sobre la junta.")]
         public bool SeamLockWhileArcing = true;
         public float SeamLockRadius = 0.03f;
+        [Tooltip("Soldadura libre: velocidad de la punta al grabar (m/s): normal, Shift o palanca a fondo, Ctrl. " +
+                 "No afecta la nota: al ejecutar, el robot repite la trayectoria a la velocidad del programa.")]
+        public float FreeWeldSpeed = 0.020f, FreeWeldFast = 0.040f, FreeWeldFine = 0.006f;
         public float WeldTravelSpeed = 0.004f, WeldTravelFast = 0.007f, WeldTravelFine = 0.002f;
         public float WeldLateralSpeed = 0.003f;
         public float ArcAdjustSpeed = 0.002f, ArcLiftSpeed = 0.02f;
@@ -472,13 +475,16 @@ namespace FrankaVR.Welding
             }
             else if (cmd.SparkHeld && !playing && !Approaching && !Retracting && Task != null && Task.State == SessionState.Running)
             {
-                // Libre: misma direccion que el operario, pero a velocidad de soldadura (no la de traslado).
-                bool fine = _keyboard != null && _keyboard.Fine, fast = _keyboard != null && _keyboard.Fast;
-                float speed = _analog > 0f ? WeldTravelFast : fine ? WeldTravelFine : fast ? WeldTravelFast : WeldTravelSpeed;
+                // Libre: la punta va adonde la lleve el operario (sin atarla ni centrarla en la junta).
                 // Solo la direccion de la orden: el teclado ya la achica con Espacio y quedaba casi en cero.
+                bool fine = _keyboard != null && _keyboard.Fine, fast = _keyboard != null && _keyboard.Fast;
+                float speed = _analog > 0f ? FreeWeldFast * Mathf.Clamp01(_analog) : fine ? FreeWeldFine : fast ? FreeWeldFast : FreeWeldSpeed;
                 Vector3 dir = cmd.TranslationRate.sqrMagnitude > 1e-12f ? cmd.TranslationRate.normalized : Vector3.zero;
-                float amount = _analog > 0f ? Mathf.Clamp01(_analog) : 1f;
-                rate = cmd.MoveClutch ? ToWorldRate(dir) * speed * amount : Vector3.zero;
+                // Sobre la pieza (tambien inclinada) WASD se desliza paralelo a la superficie y Q/E acerca o aleja
+                // en perpendicular: desplazarse no cambia la altura. ReferenceRelative apagado = ejes de mundo.
+                Vector3 world = ReferenceRelative && NearestSeam(_physicalTarget, out _, out Vector3 pn, out _)
+                    ? PlaneRate(dir, pn, ToWorldRate(Vector3.forward), ToWorldRate(Vector3.right)) : ToWorldRate(dir);
+                rate = cmd.MoveClutch ? world * speed : Vector3.zero;
             }
             if (Retracting)
             {
@@ -772,6 +778,19 @@ namespace FrankaVR.Welding
 
         static float Sign(float v) => v >= 0f ? 1f : -1f;
         static float Step(float v) => v > 1e-5f ? 1f : v < -1e-5f ? -1f : 0f;
+
+        /// Orden de la vista (x derecha, y alejar, z adelante) llevada al plano de la pieza de normal n.
+        public static Vector3 PlaneRate(Vector3 input, Vector3 n, Vector3 viewForward, Vector3 viewRight)
+        {
+            n = n.normalized;
+            Vector3 f = Vector3.ProjectOnPlane(viewForward, n);
+            // Mirando de frente una chapa casi vertical, adelante no existe en su plano: W sube por la chapa.
+            if (f.sqrMagnitude < 0.09f) f = Vector3.ProjectOnPlane(Vector3.up, n);
+            f.Normalize();
+            Vector3 r = Vector3.Cross(n, f).normalized;
+            if (Vector3.Dot(r, viewRight) < 0f) r = -r;
+            return r * input.x + n * input.y + f * input.z;
+        }
 
         /// Con arco sobre la junta cada tecla queda alineada con un eje de la costura:
         /// la que mas se parece a la tangente avanza, la otra desplaza de costado y Q/E

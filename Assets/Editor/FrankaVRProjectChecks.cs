@@ -963,6 +963,16 @@ public static class FrankaVRProjectChecks
     static IEnumerator AuditTipControl(CourseTrainingManagerV5 course, WeldingTaskManager task,
         WeldingTeleopController teleop, WeldingTorch torch)
     {
+        // Soldadura libre sobre la puerta inclinada 24 grados: desplazarse no cambia la altura y Q/E va por la normal.
+        Vector3 tilt = Quaternion.AngleAxis(-24f, Vector3.forward) * Vector3.up;
+        Vector3 ahead = WeldingTeleopController.PlaneRate(Vector3.forward, tilt, Vector3.forward, Vector3.right);
+        Vector3 aside = WeldingTeleopController.PlaneRate(Vector3.right, tilt, Vector3.forward, Vector3.right);
+        Vector3 lift = WeldingTeleopController.PlaneRate(Vector3.up, tilt, Vector3.forward, Vector3.right);
+        Require(Mathf.Abs(Vector3.Dot(ahead, tilt)) < 1e-4f && Mathf.Abs(Vector3.Dot(aside, tilt)) < 1e-4f &&
+            Vector3.Dot(ahead, Vector3.forward) > 0.99f && Vector3.Dot(aside, Vector3.right) > 0.85f &&
+            Vector3.Dot(lift, tilt) > 0.999f, "Soldadura libre: los ejes no siguen el plano de la pieza");
+        Vector3 wall = WeldingTeleopController.PlaneRate(Vector3.forward, Vector3.back, Vector3.forward, Vector3.right);
+        Require(Vector3.Dot(wall, Vector3.up) > 0.99f, "Soldadura libre: chapa vertical de frente sin eje adelante");
         teleop.GuidedWelding = true; // estas auditorias recorren la costura con la guia opcional
         teleop.enabled = false;
         course.BackToMenu(); course.SelectExercise(0); course.StartTraining();
