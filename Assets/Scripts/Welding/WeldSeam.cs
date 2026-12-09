@@ -29,6 +29,8 @@ namespace FrankaVR.Welding
         public Transform CircleCenter;       // centro (modo Circle)
         public float     CircleRadius = 0.06f;
         public Vector3   CircleAxis = Vector3.right; // eje del caño
+        public Vector3[] PathPoints;         // polilinea de control (modo Path)
+        public Vector3   PathNormal = Vector3.up; // normal de la chapa (modo Path)
         public int       Samples = 60;
 
         [Header("Proceso")]
@@ -73,6 +75,29 @@ namespace FrankaVR.Welding
                     _pts[i].Pos     = c + radial * CircleRadius;
                     _pts[i].Normal  = radial;                        // sale del caño
                     _pts[i].Tangent = Vector3.Cross(ax, radial).normalized;
+                }
+            }
+            else if (Shape == SeamShape.Path && PathPoints != null && PathPoints.Length >= 2)
+            {
+                // Remuestreo por longitud de arco: avance uniforme tambien en las curvas.
+                int m = PathPoints.Length;
+                float[] acc = new float[m];
+                for (int i = 1; i < m; i++) acc[i] = acc[i - 1] + Vector3.Distance(PathPoints[i - 1], PathPoints[i]);
+                int seg = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    float d = acc[m - 1] * i / (n - 1);
+                    while (seg < m - 2 && acc[seg + 1] < d) seg++;
+                    float len = acc[seg + 1] - acc[seg];
+                    float t = len > 1e-6f ? (d - acc[seg]) / len : 0f;
+                    _pts[i].Pos = Vector3.Lerp(PathPoints[seg], PathPoints[seg + 1], t);
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    Vector3 dir = (_pts[Mathf.Min(n - 1, i + 1)].Pos - _pts[Mathf.Max(0, i - 1)].Pos).normalized;
+                    Vector3 nrm = Vector3.ProjectOnPlane(PathNormal, dir).normalized;
+                    _pts[i].Tangent = dir;
+                    _pts[i].Normal = nrm.sqrMagnitude > 1e-4f ? nrm : Vector3.up;
                 }
             }
             else

@@ -1,7 +1,9 @@
 ejercicio,precision,punto,error_punta_mm,error_direccion_grados,arco_mm,objetivo_limitado
-M1,0,30,7.90,3.82,9.80,False
-M1,1,30,2.55,0.98,0.98,False
-M2,0,30,7.90,3.82,8.39,False
-M2,1,30,2.65,0.98,0.28,False
-M3,0,30,7.92,3.83,3.00,False
-M3,1,30,2.77,0.99,3.22,False
+M1,0,30,7.94,3.87,9.14,False
+M1,1,30,2.60,1.00,1.00,False
+M2,0,30,7.87,3.81,8.36,False
+M2,1,30,2.64,0.98,0.32,False
+M3,0,30,7.99,3.85,3.00,False
+M3,1,30,2.79,1.00,3.22,False
+P1,0,48,7.96,3.84,8.96,False
+P1,1,48,2.68,0.99,5.84,False

@@ -31,6 +31,7 @@ namespace FrankaVR.V5
         public float PipeGap = 0.005f;
         public float PipeInnerRatio = 0.82f;
         public int LineSamples = 60;
+        public int PathSamples = 96;
         [Header("Mensula con cartelas")]
         [Tooltip("Distancia del centro de trabajo a la cara de la placa vertical, hacia el robot.")]
         // La torcha apunta hacia el robot en M1: acercar la pieza para que la muneca no quede al limite.
@@ -54,7 +55,9 @@ namespace FrankaVR.V5
         Transform _start;
         Transform _end;
         Transform _circleCenter;
-        Material _steelMat, _edgeMat, _supportMat, _clampMat, _doorPaintMat;
+        Material _steelMat, _edgeMat, _supportMat, _clampMat, _doorPaintMat, _glassMat, _bareMat, _rubberMat;
+        Vector3[] _pathPoints;
+        Vector3 _pathNormal = Vector3.up;
         readonly System.Collections.Generic.List<Mesh> _generatedMeshes = new System.Collections.Generic.List<Mesh>();
         int _workpieceLayer;
         float _referenceTopY;
@@ -305,35 +308,75 @@ namespace FrankaVR.V5
                 MakeBox(name, At(across, rise, depth), size, material, collider).transform.rotation = rotation;
             }
 
-            void FrameBar(string name, Vector2 from, Vector2 to)
+            void Bar(string name, Vector2 from, Vector2 to, float depth, Vector2 section, Material material, bool collider)
             {
-                Vector3 a = At(from.x, from.y), b = At(to.x, to.y);
+                Vector3 a = At(from.x, from.y, depth), b = At(to.x, to.y, depth);
                 GameObject bar = MakeBox(name, (a + b) * 0.5f,
-                    new Vector3(0.024f, (b - a).magnitude + 0.01f, 0.022f), _doorPaintMat, true);
+                    new Vector3(section.x, (b - a).magnitude + section.x * 0.4f, section.y), material, collider);
                 bar.transform.rotation = Quaternion.LookRotation(normal, b - a);
             }
 
+            // Carroceria: chapa con caras planas, ventanilla con vidrio, burletes, bisagras y moldura.
             Vector2[] skin =
             {
                 new Vector2(-0.25f, 0f), new Vector2(0.23f, 0f), new Vector2(0.28f, 0.035f),
                 new Vector2(0.28f, 0.22f), new Vector2(-0.28f, 0.22f), new Vector2(-0.28f, 0.04f)
             };
-            MakeDoorSkin(origin, rotation, skin);
-            FrameBar("Door_WindowFront", new Vector2(-0.27f, 0.22f), new Vector2(-0.16f, 0.38f));
-            FrameBar("Door_WindowTop", new Vector2(-0.16f, 0.38f), new Vector2(0.20f, 0.38f));
-            FrameBar("Door_WindowRear", new Vector2(0.20f, 0.38f), new Vector2(0.27f, 0.22f));
-            Panel("Door_WindowSill", 0f, 0.216f, 0.006f, new Vector3(0.53f, 0.014f, 0.015f), _edgeMat, true);
+            MakeOutlinePiece("Door_Skin", skin, 0.016f, 0f, origin, rotation, _doorPaintMat, true);
+            Vector2[] window = { new Vector2(-0.255f, 0.222f), new Vector2(-0.158f, 0.368f), new Vector2(0.192f, 0.368f), new Vector2(0.255f, 0.222f) };
+            MakeOutlinePiece("Door_Glass", window, 0.004f, -0.004f, origin, rotation, _glassMat, false);
+            Vector2 wf = new Vector2(-0.27f, 0.22f), wt0 = new Vector2(-0.16f, 0.38f), wt1 = new Vector2(0.20f, 0.38f), wr = new Vector2(0.27f, 0.22f);
+            Bar("Door_WindowFront", wf, wt0, 0f, new Vector2(0.024f, 0.022f), _doorPaintMat, true);
+            Bar("Door_WindowTop", wt0, wt1, 0f, new Vector2(0.024f, 0.022f), _doorPaintMat, true);
+            Bar("Door_WindowRear", wt1, wr, 0f, new Vector2(0.024f, 0.022f), _doorPaintMat, true);
+            Vector2 inset = new Vector2(0f, -0.013f);
+            Bar("Door_SealTop", wt0 + inset, wt1 + inset, -0.002f, new Vector2(0.006f, 0.012f), _rubberMat, false);
+            Panel("Door_WindowSill", 0f, 0.216f, 0.006f, new Vector3(0.53f, 0.014f, 0.015f), _rubberMat, true);
+            Panel("Door_BeltChrome", 0f, 0.222f, 0.012f, new Vector3(0.53f, 0.004f, 0.004f), _bareMat, false);
+            Bar("Door_CharacterLine", new Vector2(-0.27f, 0.060f), new Vector2(0.27f, 0.072f), 0.0006f, new Vector2(0.004f, 0.0012f), _edgeMat, false);
             Panel("Door_Handle", 0.19f, 0.171f, 0.011f, new Vector3(0.095f, 0.021f, 0.020f), _edgeMat, true);
-            Panel("Door_HandleInsert", 0.19f, 0.174f, 0.022f, new Vector3(0.067f, 0.008f, 0.004f), _steelMat, false);
+            Panel("Door_HandleInsert", 0.19f, 0.174f, 0.022f, new Vector3(0.067f, 0.008f, 0.004f), _bareMat, false);
+            Panel("Door_Lock", 0.252f, 0.171f, 0.004f, new Vector3(0.012f, 0.012f, 0.008f), _bareMat, false);
+            for (int i = 0; i < 2; i++)
+                Panel("Door_Hinge", -0.288f, i == 0 ? 0.06f : 0.17f, -0.008f, new Vector3(0.018f, 0.036f, 0.022f), _edgeMat, false);
+            for (int i = -1; i <= 1; i++)
+                Panel("Door_Drain", i * 0.15f, 0.007f, 0.0004f, new Vector3(0.018f, 0.004f, 0.0008f), _rubberMat, false);
 
-            float patchThickness = order.ThicknessMm * 0.001f;
-            const float patchLowerEdge = 0.143f;
-            const float patchHeight = 0.050f;
-            Panel("Door_OverlapPatch", 0f, patchLowerEdge + patchHeight * 0.5f, patchThickness * 0.5f,
-                new Vector3(order.SeamLengthM + 0.035f, patchHeight, patchThickness), _steelMat, true);
-            float halfSeam = order.SeamLengthM * 0.5f;
-            SetSeam(At(-halfSeam, patchLowerEdge - 0.001f, 0.001f),
-                At(halfSeam, patchLowerEdge - 0.001f, 0.001f), normal);
+            // Zona amolada a metal desnudo y parche con esquinas redondeadas, punteado arriba.
+            MakeOutlinePiece("Door_GroundZone", RoundedRect(-0.076f, 0.076f, 0.100f, 0.202f, 0.030f, 0.008f, 6),
+                0.0003f, 0.0004f, origin, rotation, _bareMat, false);
+            float t = order.ThicknessMm * 0.001f;
+            MakeOutlinePiece("Door_OverlapPatch", RoundedRect(-0.060f, 0.060f, 0.115f, 0.190f, 0.020f, 0.004f, 8),
+                t, t, origin, rotation, _steelMat, true);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                GameObject tack = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                tack.name = "Door_Tack";
+                SafeDestroy(tack.GetComponent<Collider>());
+                tack.transform.SetParent(_root, true);
+                tack.transform.SetPositionAndRotation(At(side * 0.0605f, 0.187f, t), rotation);
+                tack.transform.localScale = new Vector3(0.008f, 0.006f, 0.004f);
+                tack.GetComponent<Renderer>().sharedMaterial = _edgeMat;
+            }
+
+            // Recorrido en U: baja por la izquierda, curva, borde inferior, curva y sube por la derecha.
+            var path = new System.Collections.Generic.List<Vector3>();
+            const float off = 0.001f, r = 0.020f + off, xs = 0.060f + off, yTop = 0.180f;
+            path.Add(At(-xs, yTop, off));
+            for (int i = 0; i <= 8; i++)
+            {
+                float a = Mathf.Lerp(180f, 270f, i / 8f) * Mathf.Deg2Rad;
+                path.Add(At(-0.040f + r * Mathf.Cos(a), 0.135f + r * Mathf.Sin(a), off));
+            }
+            for (int i = 0; i <= 8; i++)
+            {
+                float a = Mathf.Lerp(270f, 360f, i / 8f) * Mathf.Deg2Rad;
+                path.Add(At(0.040f + r * Mathf.Cos(a), 0.135f + r * Mathf.Sin(a), off));
+            }
+            path.Add(At(xs, yTop, off));
+            _pathPoints = path.ToArray();
+            _pathNormal = normal;
+            SetSeam(path[0], path[path.Count - 1], normal);
 
             for (int side = -1; side <= 1; side += 2)
             {
@@ -345,37 +388,78 @@ namespace FrankaVR.V5
                 float height = brace.y - _referenceTopY;
                 MakeBox("Door_StandBrace", new Vector3(brace.x, _referenceTopY + height * 0.5f, brace.z),
                     new Vector3(0.026f, height, 0.034f), _supportMat, true);
+                MakeClamp(new Vector3(foot.x - 0.07f, _referenceTopY + 0.002f, foot.z));
             }
         }
 
-        void MakeDoorSkin(Vector3 origin, Quaternion rotation, Vector2[] outline)
+        static Vector2[] RoundedRect(float x0, float x1, float y0, float y1, float rBottom, float rTop, int segs)
         {
-            const float shellDepth = 0.016f;
+            var pts = new System.Collections.Generic.List<Vector2>();
+            void Corner(float cx, float cy, float r, float a0)
+            {
+                for (int i = 0; i <= segs; i++)
+                {
+                    float a = (a0 + 90f * i / segs) * Mathf.Deg2Rad;
+                    pts.Add(new Vector2(cx + r * Mathf.Cos(a), cy + r * Mathf.Sin(a)));
+                }
+            }
+            Corner(x0 + rBottom, y0 + rBottom, rBottom, 180f);
+            Corner(x1 - rBottom, y0 + rBottom, rBottom, 270f);
+            Corner(x1 - rTop, y1 - rTop, rTop, 0f);
+            Corner(x0 + rTop, y1 - rTop, rTop, 90f);
+            return pts.ToArray();
+        }
+
+        // Prisma convexo de caras planas (normales separadas): aristas nitidas, sin sombreado "inflado".
+        GameObject MakeOutlinePiece(string name, Vector2[] outline, float depth, float front,
+            Vector3 origin, Quaternion rotation, Material mat, bool collider)
+        {
+            var verts = new System.Collections.Generic.List<Vector3>();
+            var norms = new System.Collections.Generic.List<Vector3>();
+            var tris = new System.Collections.Generic.List<int>();
+            Vector2 c = Vector2.zero;
+            foreach (Vector2 p in outline) c += p;
+            c /= outline.Length;
+            void Tri(int a, int b, int d, Vector3 want)
+            {
+                Vector3 n = Vector3.Cross(verts[b] - verts[a], verts[d] - verts[a]);
+                tris.AddRange(Vector3.Dot(n, want) >= 0f ? new[] { a, b, d } : new[] { a, d, b });
+            }
             int count = outline.Length;
-            var vertices = new Vector3[count * 2];
-            var triangles = new System.Collections.Generic.List<int>();
+            for (int face = 0; face < 2; face++)
+            {
+                float z = face == 0 ? front : front - depth;
+                Vector3 n = face == 0 ? Vector3.forward : Vector3.back;
+                int k = verts.Count;
+                for (int i = 0; i < count; i++) { verts.Add(new Vector3(outline[i].x, outline[i].y, z)); norms.Add(n); }
+                for (int i = 1; i < count - 1; i++) Tri(k, k + i, k + i + 1, n);
+            }
             for (int i = 0; i < count; i++)
             {
-                vertices[i] = new Vector3(outline[i].x, outline[i].y, 0f);
-                vertices[i + count] = vertices[i] - Vector3.forward * shellDepth;
-                int next = (i + 1) % count;
-                triangles.AddRange(new[] { i, i + count, next + count, i, next + count, next });
+                Vector2 p = outline[i], q = outline[(i + 1) % count], e = q - p;
+                Vector3 n = new Vector3(e.y, -e.x, 0f).normalized;
+                if (Vector2.Dot(new Vector2(n.x, n.y), (p + q) * 0.5f - c) < 0f) n = -n;
+                int k = verts.Count;
+                verts.Add(new Vector3(p.x, p.y, front)); verts.Add(new Vector3(q.x, q.y, front));
+                verts.Add(new Vector3(q.x, q.y, front - depth)); verts.Add(new Vector3(p.x, p.y, front - depth));
+                for (int j = 0; j < 4; j++) norms.Add(n);
+                Tri(k, k + 1, k + 2, n); Tri(k, k + 2, k + 3, n);
             }
-            for (int i = 1; i < count - 1; i++)
-                triangles.AddRange(new[] { 0, i, i + 1, count, count + i + 1, count + i });
-
-            var mesh = new Mesh { name = "Door_Skin_Mesh", vertices = vertices, triangles = triangles.ToArray() };
-            mesh.RecalculateNormals();
-            mesh.RecalculateBounds();
-            var skin = new GameObject("Door_Skin") { layer = _workpieceLayer };
-            skin.transform.SetParent(_root, true);
-            skin.transform.SetPositionAndRotation(origin, rotation);
-            skin.AddComponent<MeshFilter>().sharedMesh = mesh;
-            skin.AddComponent<MeshRenderer>().sharedMaterial = _doorPaintMat;
-            var collider = skin.AddComponent<MeshCollider>();
-            collider.convex = true;
-            collider.sharedMesh = mesh;
+            var mesh = new Mesh { name = name + "_Mesh" };
+            mesh.SetVertices(verts); mesh.SetNormals(norms); mesh.SetTriangles(tris, 0); mesh.RecalculateBounds();
+            var go = new GameObject(name) { layer = _workpieceLayer };
+            go.transform.SetParent(_root, true);
+            go.transform.SetPositionAndRotation(origin, rotation);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            if (collider)
+            {
+                var mc = go.AddComponent<MeshCollider>();
+                mc.convex = true;
+                mc.sharedMesh = mesh;
+            }
             _generatedMeshes.Add(mesh);
+            return go;
         }
 
         void SetSeam(Vector3 start, Vector3 end, Vector3 normal)
@@ -467,6 +551,12 @@ namespace FrankaVR.V5
                 Seam.CircleRadius = o.PipeRadiusM;
                 Seam.Samples = Mathf.Max(2, CircleSamples);
             }
+            else if (o.Shape == SeamShape.Path)
+            {
+                Seam.PathPoints = _pathPoints;
+                Seam.PathNormal = _pathNormal;
+                Seam.Samples = Mathf.Max(2, PathSamples);
+            }
             else
             {
                 Seam.Start = _start;
@@ -492,8 +582,17 @@ namespace FrankaVR.V5
             if (_steelMat.HasProperty("_Glossiness")) _steelMat.SetFloat("_Glossiness", 0.30f);
             if (_supportMat.HasProperty("_Metallic")) _supportMat.SetFloat("_Metallic", 0.55f);
             if (_supportMat.HasProperty("_Glossiness")) _supportMat.SetFloat("_Glossiness", 0.20f);
-            _doorPaintMat = new Material(_steelMat) { name = "V5_DoorPaint", color = new Color(0.07f, 0.27f, 0.44f) };
-            if (_doorPaintMat.HasProperty("_Metallic")) _doorPaintMat.SetFloat("_Metallic", 0.28f);
+            Material Mat(string n, Color col, float metallic, float gloss)
+            {
+                var m = new Material(sh) { name = n, color = col };
+                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
+                if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", gloss);
+                return m;
+            }
+            _doorPaintMat = Mat("V5_DoorPaint", new Color(0.05f, 0.22f, 0.42f), 0.35f, 0.78f);
+            _glassMat = Mat("V5_DoorGlass", new Color(0.04f, 0.06f, 0.08f), 0.6f, 0.95f);
+            _bareMat = Mat("V5_BareSteel", new Color(0.78f, 0.79f, 0.80f), 0.9f, 0.55f);
+            _rubberMat = Mat("V5_Rubber", new Color(0.03f, 0.03f, 0.035f), 0f, 0.25f);
         }
 
         GameObject MakeBox(string name, Vector3 pos, Vector3 scale, Material mat, bool collider)
@@ -573,6 +672,9 @@ namespace FrankaVR.V5
             if (_supportMat != null) SafeDestroy(_supportMat);
             if (_clampMat != null) SafeDestroy(_clampMat);
             if (_doorPaintMat != null) SafeDestroy(_doorPaintMat);
+            if (_glassMat != null) SafeDestroy(_glassMat);
+            if (_bareMat != null) SafeDestroy(_bareMat);
+            if (_rubberMat != null) SafeDestroy(_rubberMat);
             foreach (Mesh mesh in _generatedMeshes) if (mesh != null) SafeDestroy(mesh);
         }
 

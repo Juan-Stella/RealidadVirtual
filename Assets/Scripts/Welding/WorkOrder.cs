@@ -13,7 +13,7 @@ namespace FrankaVR.Welding
         DoorLap        // solape de un parche de chapa en una puerta de auto
     }
 
-    public enum SeamShape { Line, Circle }
+    public enum SeamShape { Line, Circle, Path }
 
     /// Una "orden de trabajo" = un ejercicio del simulador. Define la geometria de la
     /// pieza, la costura, la norma de angulos y la regulacion recomendada.
@@ -76,9 +76,9 @@ namespace FrankaVR.Welding
                 MinScoreToPass=70f, TimeLimitSec=0f },
 
             new WorkOrder{
-                Id="P1", Title="Puerta de auto", Joint=JointType.DoorLap, Shape=SeamShape.Line,
-                Brief="Soldá el borde inferior del parche bajo la ventanilla. Recorré la junta de solape marcada y mantené el arco corto sobre la chapa.",
-                ThicknessMm=2f, SeamLengthM=0.12f,
+                Id="P1", Title="Puerta de auto", Joint=JointType.DoorLap, Shape=SeamShape.Path,
+                Brief="Parche en U bajo la ventanilla: bajá por el borde izquierdo, doblá la curva, recorré el borde inferior y subí por el derecho. En las curvas girá la antorcha sin despegarla de la chapa.",
+                ThicknessMm=2f, SeamLengthM=0.23f,
                 IdealTravelAngle=10f, IdealWorkAngle=0f, AngleToleranceDeg=12f,
                 RecommendedElectrode="ER70S-6 0.8 · CO2", RecommendedAmps=90f, RecommendedSpeedMmS=7f,
                 MinScoreToPass=70f, TimeLimitSec=0f },
