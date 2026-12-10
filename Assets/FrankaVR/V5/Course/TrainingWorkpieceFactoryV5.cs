@@ -543,7 +543,7 @@ namespace FrankaVR.V5
             Seam.ReverseWorkSide = o.Shape == SeamShape.Line && WeldTowardRobot && o.Joint != JointType.BracketFillet && o.Joint != JointType.DoorLap;
             Seam.IdealWorkAngle = Seam.ReverseWorkSide ? -o.IdealWorkAngle : o.IdealWorkAngle;
             Seam.AngleToleranceDeg = o.AngleToleranceDeg;
-            Seam.Leniency = o.Joint == JointType.DoorLap ? 2f : 1f; // puerta: recorrido largo con curvas, mas margen
+            Seam.Leniency = o.Joint == JointType.DoorLap ? 1.3f : 1f; // puerta: recorrido largo con curvas, algo de margen
 
             if (o.Shape == SeamShape.Circle)
             {
