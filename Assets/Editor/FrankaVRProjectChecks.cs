@@ -68,17 +68,16 @@ public static class FrankaVRProjectChecks
     const string SeamP1Key = "FrankaVR.SeamP1Free";
 
     [MenuItem("FrankaVR/Verificacion/Ensenar y ejecutar P1 (libre)")]
-    public static void RunSeamP1Batch()
-    {
-        RunSeamBatch();
-        UnityEditor.SessionState.SetBool(SeamP1Key, true);
-    }
+    public static void RunSeamP1Batch() { RunSeamBatch(); UnityEditor.SessionState.SetString(SeamP1Key, "P1"); }
+
+    [MenuItem("FrankaVR/Verificacion/Ensenar y ejecutar E1 (libre)")]
+    public static void RunSeamE1Batch() { RunSeamBatch(); UnityEditor.SessionState.SetString(SeamP1Key, "E1"); }
 
     [MenuItem("FrankaVR/Verificacion/Ensenar y ejecutar M1")]
     public static void RunSeamBatch()
     {
         UnityEditor.SessionState.SetBool(SeamExamKey, false);
-        UnityEditor.SessionState.SetBool(SeamP1Key, false);
+        UnityEditor.SessionState.SetString(SeamP1Key, "");
         EditorSceneManager.OpenScene("Assets/Main.unity", OpenSceneMode.Single);
         UnityEditor.SessionState.SetBool(ControlKey, false);
         UnityEditor.SessionState.SetBool(SceneryKey, false);
@@ -811,16 +810,16 @@ public static class FrankaVRProjectChecks
 
     // P1 en modo libre (sin guia forzada, con la ayuda leve): un operario que sigue la U con la orientacion
     // recomendada. Registra por que una muestra queda en rojo y exige un cordon ejecutado aceptable.
-    static IEnumerator AuditFreeP1(CourseTrainingManagerV5 course, WeldingTaskManager task,
+    static IEnumerator AuditFreeP1(string id, CourseTrainingManagerV5 course, WeldingTaskManager task,
         WeldingTeleopController teleop, WeldingTorch torch)
     {
         teleop.GuidedWelding = false;
-        int index = System.Array.FindIndex(WorkOrder.Catalog, o => o.Id == "P1");
+        int index = System.Array.FindIndex(WorkOrder.Catalog, o => o.Id == id);
         course.BackToMenu(); course.SelectExercise(index); course.StartTraining();
         for (int i = 0; i < 3; i++) yield return null;
         Physics.SyncTransforms();
         WeldPathRecorder recorder = course.Recorder;
-        Require(task.WorkOrderId == "P1" && recorder != null && course.Stage == CourseStageV5.Teach, "P1 no arranca en ENSENAR");
+        Require(task.WorkOrderId == id && recorder != null && course.Stage == CourseStageV5.Teach, "P1 no arranca en ENSENAR");
         bool relative = teleop.ReferenceRelative;
         teleop.ReferenceRelative = false;
         Vector3 start = task.Seam.PointAt(0), end = task.Seam.PointAt(task.Seam.Count - 1);
@@ -865,7 +864,7 @@ public static class FrankaVRProjectChecks
         command.SparkHeld = false; command.TranslationRate = Vector3.zero;
         teleop.ApplyMotion(command, true, Time.deltaTime);
         for (int i = 0; i < 5; i++) yield return null;
-        File.WriteAllText("Verificacion/P1_libre_diagnostico.csv", diag.ToString());
+        File.WriteAllText("Verificacion/" + id + "_libre_diagnostico.csv", diag.ToString());
         teleop.ReferenceRelative = relative;
         Require(reached >= task.Seam.Count - 2, "P1: el recorrido libre no llego al final (indice " + reached + "/" + task.Seam.Count + ")");
         float taughtQuality = recorder.QualityPercent;
@@ -898,17 +897,17 @@ public static class FrankaVRProjectChecks
         }
         string execInfo = " ejecucion=" + (Time.unscaledTime - execStart).ToString("0") + "s arco=" + (100f * arcing / Mathf.Max(1, frames)).ToString("0") +
             "% progreso=" + (maxProgress * 100f).ToString("0") + "% arco_min=" + minArc.ToString("0.0") + " estados=" + states + " " + teleop.AssistMessage;
-        File.WriteAllText("Verificacion/P1_libre_ejecucion.csv", execLog.ToString());
+        File.WriteAllText("Verificacion/" + id + "_libre_ejecucion.csv", execLog.ToString());
         teleop.enabled = false;
         Require(course.Phase == CoursePhaseV5.Results, "P1: la ejecucion no termino " + (teleop.PlaybackProgress * 100f).ToString("0") + "%");
         task.Seam.Tally(out int good, out int cold, out int burn, out int undercut, out int porosity, out int untouched);
         float goodPct = 100f * good / Mathf.Max(1, task.Seam.Count);
-        File.WriteAllText("Verificacion/P1_libre_resumen.txt", "buenos=" + good + "/" + task.Seam.Count + " frios=" + cold +
+        File.WriteAllText("Verificacion/" + id + "_libre_resumen.txt", "buenos=" + good + "/" + task.Seam.Count + " frios=" + cold +
             " perforacion=" + burn + " socavado=" + undercut + " porosidad=" + porosity + " sin_soldar=" + untouched +
             " calidad_ensenada=" + taughtQuality.ToString("0") + "% colisiones=" + recorder.CollisionSamples +
             " nota=" + task.FinalScore.ToString("0") + execInfo + "\r\nceldas=" + CellMap(task.Seam));
-        Capture("20_p1_ejecutado");
-        Require(goodPct >= 80f && taughtQuality >= 80f, "P1 libre: cordon " + goodPct.ToString("0") + "% correcto, trayectoria " +
+        Capture("20_" + id + "_ejecutado");
+        Require(goodPct >= 80f && taughtQuality >= 80f, id + " libre: cordon " + goodPct.ToString("0") + "% correcto, trayectoria " +
             taughtQuality.ToString("0") + "% verde (ver P1_libre_diagnostico.csv)");
     }
 
@@ -919,8 +918,9 @@ public static class FrankaVRProjectChecks
         var course = One<CourseTrainingManagerV5>();
         course.ResultsDirectoryOverride = "Verificacion/Resultados_prueba";
         One<WeldingTeleopController>().enabled = false;
-        IEnumerator seam = UnityEditor.SessionState.GetBool(SeamP1Key, false)
-            ? AuditFreeP1(course, One<WeldingTaskManager>(), One<WeldingTeleopController>(), One<WeldingTorch>())
+        string freeId = UnityEditor.SessionState.GetString(SeamP1Key, "");
+        IEnumerator seam = freeId != ""
+            ? AuditFreeP1(freeId, course, One<WeldingTaskManager>(), One<WeldingTeleopController>(), One<WeldingTorch>())
             : AuditFullSeam(course, One<WeldingTaskManager>(), One<WeldingTeleopController>(), One<WeldingTorch>());
         while (seam.MoveNext()) yield return seam.Current;
     }

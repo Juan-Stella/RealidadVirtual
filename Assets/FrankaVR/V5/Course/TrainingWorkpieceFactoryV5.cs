@@ -55,7 +55,7 @@ namespace FrankaVR.V5
         Transform _start;
         Transform _end;
         Transform _circleCenter;
-        Material _steelMat, _edgeMat, _supportMat, _clampMat, _doorPaintMat, _glassMat, _bareMat, _rubberMat;
+        Material _steelMat, _edgeMat, _supportMat, _clampMat, _doorPaintMat, _glassMat, _bareMat, _rubberMat, _chalkMat;
         Vector3[] _pathPoints;
         Vector3 _pathNormal = Vector3.up;
         readonly System.Collections.Generic.List<Mesh> _generatedMeshes = new System.Collections.Generic.List<Mesh>();
@@ -166,6 +166,7 @@ namespace FrankaVR.V5
                 case JointType.PipeButt:    BuildPipe(order); break;
                 case JointType.BracketFillet: BuildBracket(order); break;
                 case JointType.DoorLap:     BuildDoor(order); break;
+                case JointType.StarPlate:   BuildStar(order); break;
                 default:                    BuildBeadOnPlate(order); break;
             }
 
@@ -292,6 +293,56 @@ namespace FrankaVR.V5
             }
             for (int side = -1; side <= 1; side += 2)
                 MakeClamp(new Vector3(c.x + BracketBaseLength * 0.5f - 0.025f, top, c.z + side * (BracketWidth * 0.5f - 0.03f)));
+        }
+
+        // Estrella de 5 puntas marcada con tiza sobre una chapa plana, con "UNCUYO" grabado debajo.
+        // Contorno sin cruces (10 tramos): esquinas cerradas, sin superponer pasadas.
+        void BuildStar(WorkOrder order)
+        {
+            float t = Mathf.Max(0.002f, order.ThicknessMm * 0.001f);
+            Vector3 center = new Vector3(_referenceCenter.x, _referenceTopY, _referenceCenter.z);
+            MakeBox("Plate_E1", center - Vector3.up * (t * 0.5f), new Vector3(0.22f, t, 0.17f), _steelMat, true);
+            // Marco de la estrella: "arriba" hacia el fondo (-x), como la puerta.
+            Quaternion frame = Quaternion.LookRotation(Vector3.up, Vector3.left);
+            Vector3 At(float across, float rise, float lift) => center + frame * new Vector3(across, rise, lift);
+            const float outer = 0.045f, inner = 0.019f, lift = 0.0015f;
+            var corners = new Vector2[10];
+            for (int k = 0; k < 10; k++)
+            {
+                float a = (90f + 36f * k) * Mathf.Deg2Rad, rad = k % 2 == 0 ? outer : inner;
+                corners[k] = new Vector2(Mathf.Cos(a) * rad, Mathf.Sin(a) * rad);
+            }
+            var path = new System.Collections.Generic.List<Vector3>();
+            for (int k = 0; k < 10; k++) path.Add(At(corners[k].x, corners[k].y, lift));
+            // Cierra casi en la punta de arriba: 6 mm de luz para no repasar el arranque.
+            Vector2 last = corners[9], first = corners[0];
+            Vector2 close = first - (first - last).normalized * 0.006f;
+            path.Add(At(close.x, close.y, lift));
+            _pathPoints = path.ToArray();
+            _pathNormal = Vector3.up;
+            SetSeam(path[0], path[path.Count - 1], Vector3.up);
+
+            // Trazo de tiza (sin colisionador) sobre cada tramo.
+            for (int k = 0; k < 10; k++)
+            {
+                Vector3 a = At(corners[k].x, corners[k].y, 0.0002f), b = At(corners[(k + 1) % 10].x, corners[(k + 1) % 10].y, 0.0002f);
+                MakeBox("Star_Chalk", (a + b) * 0.5f, new Vector3(0.0025f, 0.0004f, (b - a).magnitude + 0.002f), _chalkMat, false)
+                    .transform.rotation = Quaternion.LookRotation(b - a, Vector3.up);
+            }
+
+            // "UNCUYO" grabado debajo de la estrella, legible desde arriba.
+            var label = new GameObject("Star_Label") { layer = _workpieceLayer };
+            label.transform.SetParent(_root, true);
+            label.transform.SetPositionAndRotation(At(0f, -outer - 0.03f, 0.0004f), Quaternion.LookRotation(Vector3.down, Vector3.left));
+            var text = label.AddComponent<TextMesh>();
+            Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (font != null) { text.font = font; label.GetComponent<MeshRenderer>().sharedMaterial = font.material; }
+            text.text = "UNCUYO";
+            text.fontSize = 64;
+            text.characterSize = 0.0045f;
+            text.anchor = TextAnchor.MiddleCenter;
+            text.alignment = TextAlignment.Center;
+            text.color = new Color(0.10f, 0.12f, 0.16f);
         }
 
         void BuildDoor(WorkOrder order)
@@ -543,7 +594,8 @@ namespace FrankaVR.V5
             Seam.ReverseWorkSide = o.Shape == SeamShape.Line && WeldTowardRobot && o.Joint != JointType.BracketFillet && o.Joint != JointType.DoorLap;
             Seam.IdealWorkAngle = Seam.ReverseWorkSide ? -o.IdealWorkAngle : o.IdealWorkAngle;
             Seam.AngleToleranceDeg = o.AngleToleranceDeg;
-            Seam.Leniency = o.Joint == JointType.DoorLap ? 1.3f : 1f; // puerta: recorrido largo con curvas, algo de margen
+            // Recorridos largos con curvas o puntas (puerta, estrella): algo de margen y control de altura al ejecutar.
+            Seam.Leniency = o.Joint == JointType.DoorLap || o.Joint == JointType.StarPlate ? 1.3f : 1f;
 
             if (o.Shape == SeamShape.Circle)
             {
@@ -594,6 +646,7 @@ namespace FrankaVR.V5
             _glassMat = Mat("V5_DoorGlass", new Color(0.04f, 0.06f, 0.08f), 0.6f, 0.95f);
             _bareMat = Mat("V5_BareSteel", new Color(0.78f, 0.79f, 0.80f), 0.9f, 0.55f);
             _rubberMat = Mat("V5_Rubber", new Color(0.03f, 0.03f, 0.035f), 0f, 0.25f);
+            _chalkMat = Mat("V5_Chalk", new Color(0.92f, 0.92f, 0.88f), 0f, 0.05f);
         }
 
         GameObject MakeBox(string name, Vector3 pos, Vector3 scale, Material mat, bool collider)
@@ -676,6 +729,7 @@ namespace FrankaVR.V5
             if (_glassMat != null) SafeDestroy(_glassMat);
             if (_bareMat != null) SafeDestroy(_bareMat);
             if (_rubberMat != null) SafeDestroy(_rubberMat);
+            if (_chalkMat != null) SafeDestroy(_chalkMat);
             foreach (Mesh mesh in _generatedMeshes) if (mesh != null) SafeDestroy(mesh);
         }
 

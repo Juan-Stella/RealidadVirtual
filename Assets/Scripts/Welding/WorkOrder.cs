@@ -10,7 +10,8 @@ namespace FrankaVR.Welding
         LapJoint,    // solape de chapa fina
         PipeButt,    // junta circunferencial de caño
         BracketFillet, // filete de la mensula con cartelas (SeamIndex elige la costura)
-        DoorLap        // solape de un parche de chapa en una puerta de auto
+        DoorLap,       // solape de un parche de chapa en una puerta de auto
+        StarPlate      // contorno de una estrella marcada sobre chapa plana (practica didactica)
     }
 
     public enum SeamShape { Line, Circle, Path }
@@ -80,6 +81,13 @@ namespace FrankaVR.Welding
                 Brief="Parche en U bajo la ventanilla: bajá por el borde izquierdo, doblá la curva, recorré el borde inferior y subí por el derecho. En las curvas girá la antorcha sin despegarla de la chapa.",
                 ThicknessMm=2f, SeamLengthM=0.23f,
                 IdealTravelAngle=10f, IdealWorkAngle=0f, AngleToleranceDeg=12f,
+                RecommendedElectrode="ER70S-6 0.8 · CO2", RecommendedAmps=90f, RecommendedSpeedMmS=7f,
+                MinScoreToPass=70f, TimeLimitSec=0f },
+            new WorkOrder{
+                Id="E1", Title="Estrella UNCUYO", Joint=JointType.StarPlate, Shape=SeamShape.Path,
+                Brief="Seguí el contorno de la estrella marcada con tiza, punta por punta. Antorcha derecha sobre la chapa: en cada punta frená, cambiá de dirección y seguí sin levantar la punta.",
+                ThicknessMm=2f, SeamLengthM=0.32f,
+                IdealTravelAngle=0f, IdealWorkAngle=0f, AngleToleranceDeg=12f,
                 RecommendedElectrode="ER70S-6 0.8 · CO2", RecommendedAmps=90f, RecommendedSpeedMmS=7f,
                 MinScoreToPass=70f, TimeLimitSec=0f },
         };
