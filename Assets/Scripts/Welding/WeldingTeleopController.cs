@@ -113,7 +113,13 @@ namespace FrankaVR.Welding
         public float SeamLockRadius = 0.03f;
         [Tooltip("Soldadura libre: velocidad de la punta al grabar (m/s): normal, Shift o palanca a fondo, Ctrl. " +
                  "No afecta la nota: al ejecutar, el robot repite la trayectoria a la velocidad del programa.")]
-        public float FreeWeldSpeed = 0.012f, FreeWeldFast = 0.024f, FreeWeldFine = 0.004f;
+        public float FreeWeldSpeed = 0.008f, FreeWeldFast = 0.016f, FreeWeldFine = 0.003f;
+        [Tooltip("Soldadura libre: tiempo (s) en que la punta alcanza la velocidad pedida y frena al soltar. Mas alto = mas suave.")]
+        public float FreeWeldSmoothSec = 0.15f;
+        [Tooltip("Soldadura libre: ayuda leve. Cerca de la costura la punta tiende suavemente hacia la linea y hacia la " +
+                 "distancia de arco ideal, sin avanzar sola y sin impedir alejarse (el operario siempre es mas rapido).")]
+        public bool FreeWeldAssist = true;
+        public float FreeAssistRadius = 0.015f, FreeAssistGain = 1.5f, FreeAssistMaxSpeed = 0.0025f;
         public float WeldTravelSpeed = 0.004f, WeldTravelFast = 0.007f, WeldTravelFine = 0.002f;
         public float WeldLateralSpeed = 0.003f;
         public float ArcAdjustSpeed = 0.002f, ArcLiftSpeed = 0.02f;
@@ -129,6 +135,7 @@ namespace FrankaVR.Welding
         readonly List<Vector3> _playPos = new List<Vector3>(), _playDir = new List<Vector3>();
         readonly List<float> _playLen = new List<float>();
         int _playStage = -1;
+        float _playHeight;
         float _playS, _playSpeed, _playTime, _dwell;
         [Tooltip("Arco quieto al arrancar y llenado de crater al terminar (s)")]
         public float ArcDwellSec = 0.5f;
@@ -179,6 +186,7 @@ namespace FrankaVR.Welding
         public bool Approaching => _approachStage >= 0;
         public int ApproachStage => _approachStage;
         public bool UsedTrainingAssistance { get; private set; }
+        Vector3 _freeRate;
         public bool AssistanceSuspended { get; private set; }
         public string AssistMessage { get; private set; }
         public Vector3 PhysicalTarget => _physicalSmooth;
@@ -484,8 +492,13 @@ namespace FrankaVR.Welding
                 // en perpendicular: desplazarse no cambia la altura. ReferenceRelative apagado = ejes de mundo.
                 Vector3 world = ReferenceRelative && NearestSeam(_physicalTarget, out _, out Vector3 pn, out _)
                     ? PlaneRate(dir, pn, ToWorldRate(Vector3.forward), ToWorldRate(Vector3.right)) : ToWorldRate(dir);
-                rate = cmd.MoveClutch ? world * speed : Vector3.zero;
+                Vector3 wanted = cmd.MoveClutch ? world * speed : Vector3.zero;
+                // Arranque y frenado graduales: la punta no salta al tocar o soltar una tecla.
+                _freeRate = Vector3.Lerp(_freeRate, wanted, 1f - Mathf.Exp(-dt / Mathf.Max(0.01f, FreeWeldSmoothSec)));
+                if (wanted == Vector3.zero && _freeRate.sqrMagnitude < 1e-10f) _freeRate = Vector3.zero;
+                rate = _freeRate;
             }
+            else _freeRate = Vector3.zero;
             if (Retracting)
             {
                 _retreatTime += dt;
@@ -582,6 +595,20 @@ namespace FrankaVR.Welding
                 // No acumular un destino lejano si el brazo no puede seguirlo.
                 _physicalTarget = actual + Vector3.ClampMagnitude(_physicalTarget - actual, MaximumManualLead);
                 _physicalTarget = SeamLocked ? SeamStep(_physicalTarget, dt) : _physicalTarget + rate * dt;
+            }
+            if (!GuidedWelding && FreeWeldAssist && CenteringAvailable && !playing && !Approaching && !Retracting && cmd.SparkHeld &&
+                Torch != null && !Torch.Stuck && NearestSeam(_physicalTarget, out Vector3 ap, out Vector3 an, out Vector3 at))
+            {
+                // Ayuda leve: solo de costado (en el plano de la pieza) y en altura; nunca a lo largo de la junta.
+                Vector3 side = Vector3.ProjectOnPlane(Vector3.ProjectOnPlane(_physicalTarget - ap, an), at);
+                if (side.magnitude < FreeAssistRadius)
+                    _physicalTarget -= Vector3.ClampMagnitude(side * FreeAssistGain * dt, FreeAssistMaxSpeed * dt);
+                if (Torch.HasArcSurface && Torch.ArcLenMm < 25f)
+                {
+                    float error = Torch.ArcLenMm * 0.001f - DesiredArcGap;
+                    _physicalTarget += Torch.PointingDir * Mathf.Clamp(error * FreeAssistGain * dt, -FreeAssistMaxSpeed * dt, FreeAssistMaxSpeed * dt);
+                }
+                if (AssistanceAvailable) UsedTrainingAssistance = true;
             }
             if (GuidedWelding && CenteringAvailable && !playing && !Approaching && !Retracting && cmd.SparkHeld && !Torch.Stuck &&
                 NearestSeam(_physicalTarget, out Vector3 point, out Vector3 normal, out Vector3 tangent))
@@ -701,7 +728,7 @@ namespace FrankaVR.Welding
             AssistMessage = "";
             ResetPhysicalCommand(Torch.ArcOriginPosition);
             _playSpeed = Mathf.Max(0.0005f, speed);
-            _playS = _playTime = _dwell = 0f;
+            _playS = _playTime = _dwell = _playHeight = 0f;
             _playStage = 0;
             PlaybackDone = false;
             return true;
@@ -746,7 +773,14 @@ namespace FrankaVR.Welding
                     if (_playS >= total) _dwell = 0f;
                 }
                 SamplePath(_playS, out point, out dir);
-                destination = point;
+                // Control de altura de arco (como el AVC de un robot real), solo con margen (puerta): en las
+                // curvas el robot se atrasa al girar la torcha, la punta se levanta y el arco largo no aporta calor.
+                if (Task != null && Task.Seam != null && Task.Seam.Leniency > 1f && Torch != null && Torch.Arcing && Torch.HasArcSurface)
+                {
+                    float err = Torch.ArcLenMm * 0.001f - DesiredArcGap;
+                    _playHeight = Mathf.Clamp(_playHeight + Mathf.Clamp(err * 3f * dt, -0.004f * dt, 0.004f * dt), -0.006f, 0.006f);
+                }
+                destination = point + (Torch != null ? Torch.PointingDir : Vector3.zero) * _playHeight;
             }
             else destination = point - dir * 0.05f;
             axis = LimitTilt(dir);

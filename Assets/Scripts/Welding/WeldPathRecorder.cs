@@ -60,6 +60,12 @@ namespace FrankaVR.Welding
         public float CoveragePercent { get; private set; }
         public float QualityPercent { get; private set; }
         public int CollisionSamples { get; private set; }
+        // Diagnostico de la ultima muestra: que factor la dejo en rojo.
+        public float LastArcQ { get; private set; }
+        public float LastAngleQ { get; private set; }
+        public float LastLateralQ { get; private set; }
+        public bool LastSurface { get; private set; }
+        public bool LastCollision { get; private set; }
 
         void Awake()
         {
@@ -110,6 +116,7 @@ namespace FrankaVR.Welding
             float lateral = Vector3.Dot(tip - p, b);
             float lateralQ = Mathf.Clamp01(1f - (Mathf.Abs(lateral) - 0.0015f * L) / (0.003f * L));
             bool collision = Collisions != null && Collisions.Colliding;
+            LastArcQ = arcQ; LastAngleQ = angleQ; LastLateralQ = lateralQ; LastSurface = surface; LastCollision = collision;
             _samples.Add(new Sample
             {
                 t = _time, tip = tip, dir = dir, stroke = _stroke,

@@ -65,10 +65,20 @@ public static class FrankaVRProjectChecks
         UnityEditor.SessionState.SetBool(SeamExamKey, true);
     }
 
+    const string SeamP1Key = "FrankaVR.SeamP1Free";
+
+    [MenuItem("FrankaVR/Verificacion/Ensenar y ejecutar P1 (libre)")]
+    public static void RunSeamP1Batch()
+    {
+        RunSeamBatch();
+        UnityEditor.SessionState.SetBool(SeamP1Key, true);
+    }
+
     [MenuItem("FrankaVR/Verificacion/Ensenar y ejecutar M1")]
     public static void RunSeamBatch()
     {
         UnityEditor.SessionState.SetBool(SeamExamKey, false);
+        UnityEditor.SessionState.SetBool(SeamP1Key, false);
         EditorSceneManager.OpenScene("Assets/Main.unity", OpenSceneMode.Single);
         UnityEditor.SessionState.SetBool(ControlKey, false);
         UnityEditor.SessionState.SetBool(SceneryKey, false);
@@ -799,6 +809,109 @@ public static class FrankaVRProjectChecks
         }
     }
 
+    // P1 en modo libre (sin guia forzada, con la ayuda leve): un operario que sigue la U con la orientacion
+    // recomendada. Registra por que una muestra queda en rojo y exige un cordon ejecutado aceptable.
+    static IEnumerator AuditFreeP1(CourseTrainingManagerV5 course, WeldingTaskManager task,
+        WeldingTeleopController teleop, WeldingTorch torch)
+    {
+        teleop.GuidedWelding = false;
+        int index = System.Array.FindIndex(WorkOrder.Catalog, o => o.Id == "P1");
+        course.BackToMenu(); course.SelectExercise(index); course.StartTraining();
+        for (int i = 0; i < 3; i++) yield return null;
+        Physics.SyncTransforms();
+        WeldPathRecorder recorder = course.Recorder;
+        Require(task.WorkOrderId == "P1" && recorder != null && course.Stage == CourseStageV5.Teach, "P1 no arranca en ENSENAR");
+        bool relative = teleop.ReferenceRelative;
+        teleop.ReferenceRelative = false;
+        Vector3 start = task.Seam.PointAt(0), end = task.Seam.PointAt(task.Seam.Count - 1);
+        teleop.ResetTo(start + task.Seam.NormalAt(0) * 0.06f);
+        var command = TeleopCommand.Neutral;
+        float until = Time.unscaledTime + 4f;
+        while (Time.unscaledTime < until) { teleop.ApplyMotion(command, true, Time.deltaTime); yield return null; }
+        Require(teleop.BeginAssistedApproach(), "P1: no inicia la aproximacion");
+        until = Time.unscaledTime + 30f;
+        while (teleop.Approaching && Time.unscaledTime < until) { teleop.ApplyMotion(command, true, Time.deltaTime); yield return null; }
+        Require(Vector3.Distance(torch.ArcOriginPosition, start) < 0.015f, "P1: la aproximacion no llego al inicio " + teleop.AssistMessage);
+
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var diag = new System.Text.StringBuilder("t,indice,lateral_mm,arco_mm,superficie,q_arco,q_angulo,q_lateral,colision,ik_err_mm,detalle\n");
+        var guard = UnityEngine.Object.FindAnyObjectByType<RobotCollisionGuard>();
+        command.SparkHeld = true; command.MoveClutch = true;
+        until = Time.unscaledTime + 150f;
+        float logAt = 0f, t0 = Time.unscaledTime;
+        int reached = 0;
+        while (Time.unscaledTime < until && !(reached >= task.Seam.Count - 2 && Vector3.Distance(torch.ArcOriginPosition, end) < 0.005f))
+        {
+            Vector3 tip = torch.ArcOriginPosition;
+            teleop.NearestSeam(tip, out Vector3 p, out Vector3 n, out Vector3 t);
+            int k = 0; float best = float.MaxValue;
+            for (int i = 0; i < task.Seam.Count; i++)
+            { float d = (task.Seam.PointAt(i) - p).sqrMagnitude; if (d < best) { best = d; k = i; } }
+            reached = Mathf.Max(reached, k);
+            Vector3 hand = (n + t * Mathf.Tan(task.Seam.IdealTravelAngle * Mathf.Deg2Rad)).normalized;
+            command.Orientation = Quaternion.FromToRotation(teleop.BaseApproach.normalized, -hand);
+            command.TranslationRate = t;
+            teleop.ApplyMotion(command, true, Time.deltaTime);
+            if (Time.unscaledTime >= logAt)
+            {
+                logAt = Time.unscaledTime + 0.25f;
+                diag.AppendFormat(inv, "{0:0.0},{1},{2:0.0},{3:0.0},{4},{5:0.00},{6:0.00},{7:0.00},{8},{9:0.0},{10}\n",
+                    Time.unscaledTime - t0, k, Vector3.Dot(tip - p, Vector3.Cross(n, t).normalized) * 1000f, torch.ArcLenMm,
+                    recorder.LastSurface, recorder.LastArcQ, recorder.LastAngleQ, recorder.LastLateralQ, recorder.LastCollision,
+                    teleop.Ik.ErrorMeters * 1000f, guard != null ? guard.CollisionDetail : "");
+            }
+            yield return null;
+        }
+        command.SparkHeld = false; command.TranslationRate = Vector3.zero;
+        teleop.ApplyMotion(command, true, Time.deltaTime);
+        for (int i = 0; i < 5; i++) yield return null;
+        File.WriteAllText("Verificacion/P1_libre_diagnostico.csv", diag.ToString());
+        teleop.ReferenceRelative = relative;
+        Require(reached >= task.Seam.Count - 2, "P1: el recorrido libre no llego al final (indice " + reached + "/" + task.Seam.Count + ")");
+        float taughtQuality = recorder.QualityPercent;
+
+        teleop.enabled = true;
+        Require(course.ExecuteProgram(), "P1: no se pudo ejecutar: " + course.ProgramMessage);
+        until = Time.unscaledTime + 120f;
+        var execLog = new System.Text.StringBuilder("t,indice,dist_mm,arco_mm,estado,ik_mm,ik_deg,progreso\n");
+        int frames = 0, arcing = 0; float execStart = Time.unscaledTime, maxProgress = 0f, minArc = 999f;
+        string states = "";
+        while (course.Phase == CoursePhaseV5.Running && Time.unscaledTime < until)
+        {
+            frames++; if (torch.Arcing) arcing++;
+            if (frames % 10 == 0)
+            {
+                Vector3 tipE = torch.ArcOriginPosition;
+                teleop.NearestSeam(tipE, out Vector3 pe, out Vector3 ne, out Vector3 te);
+                int ke = 0; float be = float.MaxValue;
+                for (int i = 0; i < task.Seam.Count; i++) { float d = (task.Seam.PointAt(i) - pe).sqrMagnitude; if (d < be) { be = d; ke = i; } }
+                execLog.AppendFormat(inv, "{0:0.00},{1},{2:0.0},{3:0.0},{4},{5:0.0},{6:0.0},{7:0.00}\n", Time.unscaledTime - execStart, ke,
+                    Vector3.Distance(tipE, pe) * 1000f, torch.ArcLenMm, torch.State, teleop.Ik.ErrorMeters * 1000f, teleop.Ik.ErrorDegrees, teleop.PlaybackProgress);
+            }
+            maxProgress = Mathf.Max(maxProgress, teleop.PlaybackProgress);
+            if (torch.HasArcSurface) minArc = Mathf.Min(minArc, torch.ArcLenMm);
+            if (frames % 60 == 1) states += torch.State + "/arco" + torch.ArcLenMm.ToString("0.0") + "/ik" + (teleop.Ik.ErrorMeters * 1000f).ToString("0") +
+                "mm," + teleop.Ik.ErrorDegrees.ToString("0") + "deg/obj" + (Vector3.Distance(torch.ArcOriginPosition, teleop.PhysicalTarget) * 1000f).ToString("0") +
+                "/ini" + (Vector3.Distance(torch.ArcOriginPosition, task.Seam.PointAt(0)) * 1000f).ToString("0") + (teleop.MotionBlocked ? "/BLOQ" : "") +
+                (guard != null && guard.Colliding ? "/COL:" + guard.CollisionDetail : "") + " ";
+            yield return null;
+        }
+        string execInfo = " ejecucion=" + (Time.unscaledTime - execStart).ToString("0") + "s arco=" + (100f * arcing / Mathf.Max(1, frames)).ToString("0") +
+            "% progreso=" + (maxProgress * 100f).ToString("0") + "% arco_min=" + minArc.ToString("0.0") + " estados=" + states + " " + teleop.AssistMessage;
+        File.WriteAllText("Verificacion/P1_libre_ejecucion.csv", execLog.ToString());
+        teleop.enabled = false;
+        Require(course.Phase == CoursePhaseV5.Results, "P1: la ejecucion no termino " + (teleop.PlaybackProgress * 100f).ToString("0") + "%");
+        task.Seam.Tally(out int good, out int cold, out int burn, out int undercut, out int porosity, out int untouched);
+        float goodPct = 100f * good / Mathf.Max(1, task.Seam.Count);
+        File.WriteAllText("Verificacion/P1_libre_resumen.txt", "buenos=" + good + "/" + task.Seam.Count + " frios=" + cold +
+            " perforacion=" + burn + " socavado=" + undercut + " porosidad=" + porosity + " sin_soldar=" + untouched +
+            " calidad_ensenada=" + taughtQuality.ToString("0") + "% colisiones=" + recorder.CollisionSamples +
+            " nota=" + task.FinalScore.ToString("0") + execInfo + "\r\nceldas=" + CellMap(task.Seam));
+        Capture("20_p1_ejecutado");
+        Require(goodPct >= 80f && taughtQuality >= 80f, "P1 libre: cordon " + goodPct.ToString("0") + "% correcto, trayectoria " +
+            taughtQuality.ToString("0") + "% verde (ver P1_libre_diagnostico.csv)");
+    }
+
     static IEnumerator SeamSmoke()
     {
         float until = Time.unscaledTime + 5f;
@@ -806,7 +919,9 @@ public static class FrankaVRProjectChecks
         var course = One<CourseTrainingManagerV5>();
         course.ResultsDirectoryOverride = "Verificacion/Resultados_prueba";
         One<WeldingTeleopController>().enabled = false;
-        IEnumerator seam = AuditFullSeam(course, One<WeldingTaskManager>(), One<WeldingTeleopController>(), One<WeldingTorch>());
+        IEnumerator seam = UnityEditor.SessionState.GetBool(SeamP1Key, false)
+            ? AuditFreeP1(course, One<WeldingTaskManager>(), One<WeldingTeleopController>(), One<WeldingTorch>())
+            : AuditFullSeam(course, One<WeldingTaskManager>(), One<WeldingTeleopController>(), One<WeldingTorch>());
         while (seam.MoveNext()) yield return seam.Current;
     }
 

@@ -347,7 +347,7 @@ namespace FrankaVR.V5
                 0.0003f, 0.0004f, origin, rotation, _bareMat, false);
             float t = order.ThicknessMm * 0.001f;
             MakeOutlinePiece("Door_OverlapPatch", RoundedRect(-0.060f, 0.060f, 0.115f, 0.190f, 0.020f, 0.004f, 8),
-                t, t, origin, rotation, _steelMat, true);
+                t, t, origin, rotation, _steelMat, false); // 2 mm: sin colisionador, la boquilla no se traba en el borde
             for (int side = -1; side <= 1; side += 2)
             {
                 GameObject tack = GameObject.CreatePrimitive(PrimitiveType.Sphere);
