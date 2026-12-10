@@ -104,10 +104,11 @@ namespace FrankaVR.Welding
             WeldingHeatModel.ToolAngles(-dir, t, n, out float travel, out float work);
             Electrode e = Teleop.Machine != null ? Teleop.Machine.Current : null;
             bool surface = Torch.HasArcSurface && Torch.ArcLenMm < 40f;
-            float arcQ = surface && e != null ? WeldingHeatModel.ArcLengthFactor(Torch.ArcLenMm, e) : 0f;
-            float angleQ = WeldingHeatModel.AngleQuality(travel, work, seam.IdealTravelAngle, seam.IdealWorkAngle, seam.AngleToleranceDeg);
+            float L = Mathf.Max(1f, seam.Leniency);
+            float arcQ = surface && e != null ? 1f - (1f - WeldingHeatModel.ArcLengthFactor(Torch.ArcLenMm, e)) / L : 0f;
+            float angleQ = WeldingHeatModel.AngleQuality(travel, work, seam.IdealTravelAngle, seam.IdealWorkAngle, seam.AngleToleranceDeg * L);
             float lateral = Vector3.Dot(tip - p, b);
-            float lateralQ = Mathf.Clamp01(1f - (Mathf.Abs(lateral) - 0.0015f) / 0.003f);
+            float lateralQ = Mathf.Clamp01(1f - (Mathf.Abs(lateral) - 0.0015f * L) / (0.003f * L));
             bool collision = Collisions != null && Collisions.Colliding;
             _samples.Add(new Sample
             {

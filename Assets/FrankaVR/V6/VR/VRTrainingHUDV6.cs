@@ -322,8 +322,9 @@ namespace FrankaVR.V6
                 if (Course.Mode == CourseModeV5.Exam) return "● GRABANDO";
                 float ctwd = Torch.HasArcSurface ? Torch.ArcLenMm + Torch.RemainingMm : 99f;
                 float ideal = Machine != null && Machine.Current != null ? Machine.Current.ArcLenIdealMm + Torch.RemainingMm : 15f;
-                if (ctwd > ideal + 3f) return "● GRABANDO — ACERCÁ LA TORCHA";
-                if (ctwd < ideal - 3f) return "● GRABANDO — ALEJÁ LA TORCHA";
+                float margin = 3f * (Task != null && Task.Seam != null ? Mathf.Max(1f, Task.Seam.Leniency) : 1f);
+                if (ctwd > ideal + margin) return "● GRABANDO — ACERCÁ LA TORCHA";
+                if (ctwd < ideal - margin) return "● GRABANDO — ALEJÁ LA TORCHA";
                 return "● GRABANDO";
             }
             if (!Torch.HasArcSurface) return "";

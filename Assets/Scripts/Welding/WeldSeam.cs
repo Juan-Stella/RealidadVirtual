@@ -42,6 +42,9 @@ namespace FrankaVR.Welding
                  "y el angulo de trabajo cambia de signo para conservar la misma inclinacion fisica.")]
         public bool ReverseWorkSide = false;
         public float AngleToleranceDeg = 12f;
+        [Tooltip("Margen del ejercicio (1 = normal). 2 duplica las tolerancias de angulo, desvio lateral y " +
+                 "largo de arco, y agranda un 25% el alcance del deposito.")]
+        public float Leniency = 1f;
 
         [Header("Enfriamiento")]
         public float CoolSecs = 6f; // tiempo que tarda el metal en dejar de verse caliente
@@ -167,21 +170,24 @@ namespace FrankaVR.Welding
         {
             if (_pts == null) Build();
             bool touched = false;
-            float r2 = DepositRadius * DepositRadius;
+            float L = Mathf.Max(1f, Leniency);
+            float radius = DepositRadius * (1f + (L - 1f) * 0.25f);
+            float r2 = radius * radius;
+            arcQuality = 1f - (1f - Mathf.Clamp01(arcQuality)) / L;
 
             for (int i = 0; i < _pts.Length; i++)
             {
                 Vector3 d = tipPos - _pts[i].Pos;
                 if (d.sqrMagnitude > r2) continue;
 
-                float falloff = 1f - d.magnitude / DepositRadius;
+                float falloff = 1f - d.magnitude / radius;
                 float e = watts * dt * falloff;
                 if (e <= 0f) continue;
 
                 WeldingHeatModel.ToolAngles(electrodeDir, _pts[i].Tangent, _pts[i].Normal,
                                             out float travel, out float work);
                 float aq = WeldingHeatModel.AngleQuality(travel, work,
-                                                         IdealTravelAngle, IdealWorkAngle, AngleToleranceDeg);
+                                                         IdealTravelAngle, IdealWorkAngle, AngleToleranceDeg * L);
 
                 _pts[i].Energy   += e;
                 _pts[i].AngleAcc += aq * e;          // promedio ponderado por energia

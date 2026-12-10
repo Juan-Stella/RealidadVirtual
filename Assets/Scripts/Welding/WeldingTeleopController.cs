@@ -113,7 +113,7 @@ namespace FrankaVR.Welding
         public float SeamLockRadius = 0.03f;
         [Tooltip("Soldadura libre: velocidad de la punta al grabar (m/s): normal, Shift o palanca a fondo, Ctrl. " +
                  "No afecta la nota: al ejecutar, el robot repite la trayectoria a la velocidad del programa.")]
-        public float FreeWeldSpeed = 0.020f, FreeWeldFast = 0.040f, FreeWeldFine = 0.006f;
+        public float FreeWeldSpeed = 0.012f, FreeWeldFast = 0.024f, FreeWeldFine = 0.004f;
         public float WeldTravelSpeed = 0.004f, WeldTravelFast = 0.007f, WeldTravelFine = 0.002f;
         public float WeldLateralSpeed = 0.003f;
         public float ArcAdjustSpeed = 0.002f, ArcLiftSpeed = 0.02f;
