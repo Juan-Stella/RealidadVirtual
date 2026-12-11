@@ -71,6 +71,8 @@ namespace FrankaVR.Teleop
         string _owner = "";
         DateTime _ownerSeen = DateTime.MinValue;
         volatile string _status = "Esperando";
+        string _statusSource = "";
+        float _nextRefSearch;
         volatile string _client = "";
         float _nextUrlCheck;
 
@@ -157,9 +159,14 @@ namespace FrankaVR.Teleop
 
         void Update()
         {
-            if (Bridge == null) Bridge = GetComponent<GlovePacketBridge>();
-            if (Bridge == null) Bridge = FindAnyObjectByType<GlovePacketBridge>();
-            if (_hand == null) _hand = Bridge != null && Bridge.Controller != null ? Bridge.Controller : FindAnyObjectByType<HandControllerInput>();
+            // Busquedas en escena a lo sumo una vez por segundo si falta algo (antes, en cada cuadro).
+            if ((Bridge == null || _hand == null) && Time.unscaledTime >= _nextRefSearch)
+            {
+                _nextRefSearch = Time.unscaledTime + 1f;
+                if (Bridge == null) Bridge = GetComponent<GlovePacketBridge>();
+                if (Bridge == null) Bridge = FindAnyObjectByType<GlovePacketBridge>();
+                if (_hand == null) _hand = Bridge != null && Bridge.Controller != null ? Bridge.Controller : FindAnyObjectByType<HandControllerInput>();
+            }
             while (_queue.Count > 32) _queue.TryDequeue(out _);
             long oldest = DateTime.UtcNow.Ticks - (long)(MaxLineAgeSec * TimeSpan.TicksPerSecond);
             while (_queue.TryDequeue(out KeyValuePair<long, string> item))
@@ -185,7 +192,9 @@ namespace FrankaVR.Teleop
                 _nextHybridSearch = Time.unscaledTime + 1f;
                 _hybrid = FindAnyObjectByType<HybridTeleopInput>();
             }
-            _status = _hybrid != null ? "Entrada: " + _hybrid.ActiveMotionSource : "";
+            // Armar el texto solo cuando cambia: antes se creaba un string nuevo en cada cuadro (basura para el GC).
+            string source = _hybrid != null ? _hybrid.ActiveMotionSource : null;
+            if (source != _statusSource) { _statusSource = source; _status = source != null ? "Entrada: " + source : ""; }
         }
 
         HybridTeleopInput _hybrid;

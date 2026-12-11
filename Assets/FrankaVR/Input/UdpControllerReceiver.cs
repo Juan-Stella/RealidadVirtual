@@ -144,14 +144,19 @@ namespace FrankaVR.Teleop
 
         // App pausada (bloqueo, otra app): al volver no aplicar de golpe lineas viejas con pulsos.
         void OnApplicationPause(bool paused) { while (_queue.TryDequeue(out _)) { } }
+        float _nextBridgeSearch;
 
         void Update()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
             BindToWifi();
 #endif
-            if (Bridge == null) Bridge = GetComponent<GlovePacketBridge>();
-            if (Bridge == null) Bridge = FindAnyObjectByType<GlovePacketBridge>();
+            if (Bridge == null && Time.unscaledTime >= _nextBridgeSearch)
+            {
+                _nextBridgeSearch = Time.unscaledTime + 1f; // no buscar en cada cuadro si no hay puente
+                Bridge = GetComponent<GlovePacketBridge>();
+                if (Bridge == null) Bridge = FindAnyObjectByType<GlovePacketBridge>();
+            }
             // Tras una pausa (app en segundo plano) descartar lo viejo: no repetir botones.
             while (_queue.Count > 32) _queue.TryDequeue(out _);
             while (_queue.TryDequeue(out string line))

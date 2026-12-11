@@ -77,9 +77,15 @@ namespace FrankaVR.Welding
             _trailRoot = new GameObject("TeachTrail").transform;
         }
 
+        float _nextGuardSearch;
+
         void Update()
         {
-            if (Collisions == null) Collisions = FindObjectOfType<RobotCollisionGuard>();
+            if (Collisions == null && Time.unscaledTime >= _nextGuardSearch)
+            {
+                _nextGuardSearch = Time.unscaledTime + 1f; // no buscar en cada cuadro si no hay guardia
+                Collisions = FindAnyObjectByType<RobotCollisionGuard>();
+            }
             bool want = Teaching && Teleop != null && Torch != null && Teleop.TriggerHeld && !Teleop.Playing &&
                 !Teleop.Approaching && Task != null && Task.State == SessionState.Running;
             Hint = "";
