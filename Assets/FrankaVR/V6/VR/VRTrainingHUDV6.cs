@@ -27,6 +27,14 @@ namespace FrankaVR.V6
         public float HorizontalOffset = 0.60f;
         public float Width = 1.18f;
         public float Height = 0.35f;
+        [Header("Fijo al costado del punto de inicio")]
+        [Tooltip("El HUD queda quieto en el mundo, a la derecha de donde arranca el jugador (no lo sigue). " +
+                 "Recentrar lo vuelve a ubicar respecto de la posicion actual.")]
+        public bool FixedAtSpawn = true;
+        [Tooltip("Angulo hacia la derecha respecto de la vista inicial (grados): lejos del robot, que queda al frente.")]
+        public float SpawnSideAngle = 40f;
+        public float SpawnDistance = 1.7f;
+        public float SpawnHeightOffset = -0.15f;
         [Tooltip("Compatibilidad: ponerlo en true abre el documento de CONTROLES (CourseWorldMenuV6).")]
         public bool ShowHelpDuringRunning = false;
 
@@ -194,6 +202,12 @@ namespace FrankaVR.V6
             return tm;
         }
 
+        bool _anchored;
+        Vector3 _anchorEye, _anchorFwd, _lastBody;
+
+        /// <summary>Vuelve a ubicar el HUD al costado de la posicion y vista actuales (p. ej. al recentrar).</summary>
+        public void ResetAnchor() => _anchored = false;
+
         void LateUpdate()
         {
             if (_root == null || PlayerCamera == null) return;
@@ -204,9 +218,32 @@ namespace FrankaVR.V6
             Transform cam = PlayerCamera.transform;
             Transform body = Application.platform == RuntimePlatform.Android && cam.parent != null ? cam.parent : cam;
             float scale = Navigator != null ? Navigator.InterfaceScale : 1f;
-            _root.localScale = Vector3.one * scale;
-            _root.position = cam.position + body.forward * Distance + body.up * (VerticalOffset * scale) + body.right * (HorizontalOffset * scale);
-            _root.rotation = Quaternion.LookRotation(_root.position - cam.position, body.up);
+            if (FixedAtSpawn)
+            {
+                // Un salto del cuerpo (cambio de VISTA) reubica; caminar no.
+                if (_anchored && (body.position - _lastBody).sqrMagnitude > 0.09f) _anchored = false;
+                _lastBody = body.position;
+                if (!_anchored)
+                {
+                    // Direccion del cuerpo (en el celular, el rig): no depende de hacia donde mira la cabeza.
+                    Vector3 fwd = Vector3.ProjectOnPlane(body.forward, Vector3.up);
+                    _anchorEye = cam.position;
+                    _anchorFwd = fwd.sqrMagnitude < 1e-4f ? Vector3.forward : fwd.normalized;
+                    _anchored = true;
+                }
+                Vector3 dir = Quaternion.AngleAxis(SpawnSideAngle, Vector3.up) * _anchorFwd;
+                Vector3 pos = _anchorEye + dir * SpawnDistance + Vector3.up * SpawnHeightOffset;
+                _root.localScale = Vector3.one * scale * (SpawnDistance / Mathf.Max(0.5f, Distance));
+                _root.position = pos;
+                Vector3 face = pos - _anchorEye; face.y = 0f;
+                _root.rotation = Quaternion.LookRotation(face, Vector3.up);
+            }
+            else
+            {
+                _root.localScale = Vector3.one * scale;
+                _root.position = cam.position + body.forward * Distance + body.up * (VerticalOffset * scale) + body.right * (HorizontalOffset * scale);
+                _root.rotation = Quaternion.LookRotation(_root.position - cam.position, body.up);
+            }
             bool index = Course != null && Course.UsesPipeIndexer && Course.Phase == CoursePhaseV5.Running;
             _pipeBack.gameObject.SetActive(index);
             _pipeForward.gameObject.SetActive(index);

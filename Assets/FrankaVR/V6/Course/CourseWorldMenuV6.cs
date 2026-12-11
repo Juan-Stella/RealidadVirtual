@@ -28,6 +28,10 @@ namespace FrankaVR.V6
         public float FollowSmoothing = 6f;
         [Tooltip("Oculta el panel grande mientras se esta soldando; queda solo el HUD compacto.")]
         public bool HideWhileRunning = true;
+        [Header("Fijo al costado del punto de inicio")]
+        [Tooltip("El menu queda quieto a la izquierda de donde arranca el jugador (no lo sigue). Recentrar lo reubica.")]
+        public bool FixedAtSpawn = true;
+        public float SpawnSideAngle = 40f;
 
         [Header("Documento de controles")]
         public float ControlsDistance = 1.3f;
@@ -263,12 +267,32 @@ namespace FrankaVR.V6
         Vector3 _targetPos;
 
         /// <summary>Vuelve a poner el panel delante del jugador (p. ej. tras recentrar Cardboard).</summary>
-        public void Recenter() => _snapNext = true;
+        public void Recenter() { _snapNext = true; _anchored = false; if (_hud != null) _hud.ResetAnchor(); }
+        bool _anchored;
+        Vector3 _anchorEye, _anchorFwd, _lastBody;
 
         /// Lazy follow: el panel queda fijo en el mundo (no tiembla con la cabeza ni se tuerce).
         /// Solo vuelve delante si el jugador mira lejos un rato o se desplaza.
         void UpdateLazyFollow(Transform cam, float scale)
         {
+            if (FixedAtSpawn)
+            {
+                Transform body = Application.platform == RuntimePlatform.Android && cam.parent != null ? cam.parent : cam;
+                if (_anchored && (body.position - _lastBody).sqrMagnitude > 0.09f) _anchored = false; // cambio de VISTA
+                _lastBody = body.position;
+                if (!_anchored)
+                {
+                    Vector3 f0 = Vector3.ProjectOnPlane(body.forward, Vector3.up);
+                    _anchorEye = cam.position;
+                    _anchorFwd = f0.sqrMagnitude < 1e-4f ? Vector3.forward : f0.normalized;
+                    _anchored = true;
+                }
+                Vector3 side = Quaternion.AngleAxis(-SpawnSideAngle, Vector3.up) * _anchorFwd;
+                _root.position = _anchorEye + side * Distance + Vector3.up * (EyeHeightOffset * scale);
+                Vector3 look = _root.position - _anchorEye; look.y = 0f;
+                _root.rotation = Quaternion.LookRotation(look, Vector3.up);
+                return;
+            }
             Vector3 fwd = cam.forward; fwd.y = 0f;
             fwd = fwd.sqrMagnitude < 1e-6f ? Vector3.forward : fwd.normalized;
             Vector3 desired = cam.position + fwd * Distance + Vector3.up * (EyeHeightOffset * scale);
