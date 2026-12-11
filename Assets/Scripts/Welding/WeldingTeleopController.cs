@@ -773,12 +773,13 @@ namespace FrankaVR.Welding
                     if (_playS >= total) _dwell = 0f;
                 }
                 SamplePath(_playS, out point, out dir);
-                // Control de altura de arco (como el AVC de un robot real), solo con margen (puerta): en las
-                // curvas el robot se atrasa al girar la torcha, la punta se levanta y el arco largo no aporta calor.
-                if (Task != null && Task.Seam != null && Task.Seam.Leniency > 1f && Torch != null && Torch.Arcing && Torch.HasArcSurface)
+                // Compensacion de seguimiento (solo con margen: puerta, estrella): en las curvas el robot se
+                // atrasa al girar la torcha y la punta queda por encima de lo grabado. Se corrige solo ese
+                // atraso, hacia la altura GRABADA (no la ideal): los errores de altura del operario se conservan.
+                if (Task != null && Task.Seam != null && Task.Seam.Leniency > 1f && Torch != null && Torch.Arcing)
                 {
-                    float err = Torch.ArcLenMm * 0.001f - DesiredArcGap;
-                    _playHeight = Mathf.Clamp(_playHeight + Mathf.Clamp(err * 3f * dt, -0.004f * dt, 0.004f * dt), -0.006f, 0.006f);
+                    float behind = -Vector3.Dot(actual - point, Torch.PointingDir); // >0: punta por encima de lo grabado
+                    _playHeight = Mathf.Clamp(_playHeight + Mathf.Clamp(behind * 3f * dt, -0.004f * dt, 0.004f * dt), -0.006f, 0.006f);
                 }
                 destination = point + (Torch != null ? Torch.PointingDir : Vector3.zero) * _playHeight;
             }

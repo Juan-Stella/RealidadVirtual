@@ -191,7 +191,15 @@ namespace FrankaVR.Welding
 
                 _pts[i].Energy   += e;
                 _pts[i].AngleAcc += aq * e;          // promedio ponderado por energia
-                _pts[i].ArcAcc   += arcQuality * e;
+                float placeQ = 1f;
+                if (L > 1f)
+                {
+                    // Con margen: soldar corrido de la linea baja la calidad, con el mismo criterio que la
+                    // trayectoria ensenada (verde hasta 1.5 mm * margen, rojo pasando 4.5 mm * margen).
+                    float lateral = Mathf.Abs(Vector3.Dot(d, Vector3.Cross(_pts[i].Normal, _pts[i].Tangent).normalized));
+                    placeQ = Mathf.Clamp01(1f - (lateral - 0.0015f * L) / (0.003f * L));
+                }
+                _pts[i].ArcAcc   += arcQuality * placeQ * e;
                 _pts[i].Temp      = 1f;
                 _pts[i].LastHeat  = Time.time;
                 touched = true;

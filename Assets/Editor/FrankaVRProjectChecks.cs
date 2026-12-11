@@ -73,6 +73,10 @@ public static class FrankaVRProjectChecks
     [MenuItem("FrankaVR/Verificacion/Ensenar y ejecutar E1 (libre)")]
     public static void RunSeamE1Batch() { RunSeamBatch(); UnityEditor.SessionState.SetString(SeamP1Key, "E1"); }
 
+    // Mismo recorrido pero corrido 4 mm de la linea y sin la ayuda: la nota tiene que bajar.
+    [MenuItem("FrankaVR/Verificacion/Ensenar y ejecutar P1 (desviado 4 mm)")]
+    public static void RunSeamP1OffsetBatch() { RunSeamBatch(); UnityEditor.SessionState.SetString(SeamP1Key, "P1~4"); }
+
     [MenuItem("FrankaVR/Verificacion/Ensenar y ejecutar M1")]
     public static void RunSeamBatch()
     {
@@ -813,6 +817,10 @@ public static class FrankaVRProjectChecks
     static IEnumerator AuditFreeP1(string id, CourseTrainingManagerV5 course, WeldingTaskManager task,
         WeldingTeleopController teleop, WeldingTorch torch)
     {
+        float offsetM = 0f;
+        if (id.Contains("~")) { offsetM = float.Parse(id.Substring(id.IndexOf('~') + 1)) * 0.001f; id = id.Substring(0, id.IndexOf('~')); }
+        bool assist = teleop.FreeWeldAssist;
+        teleop.FreeWeldAssist = offsetM == 0f;
         teleop.GuidedWelding = false;
         int index = System.Array.FindIndex(WorkOrder.Catalog, o => o.Id == id);
         course.BackToMenu(); course.SelectExercise(index); course.StartTraining();
@@ -849,7 +857,12 @@ public static class FrankaVRProjectChecks
             reached = Mathf.Max(reached, k);
             Vector3 hand = (n + t * Mathf.Tan(task.Seam.IdealTravelAngle * Mathf.Deg2Rad)).normalized;
             command.Orientation = Quaternion.FromToRotation(teleop.BaseApproach.normalized, -hand);
-            command.TranslationRate = t;
+            Vector3 sideAxis = Vector3.Cross(n, t).normalized;
+            float lat = Vector3.Dot(tip - p, sideAxis);
+            command.TranslationRate = offsetM == 0f ? t : (t + sideAxis * Mathf.Clamp((offsetM - lat) * 300f, -1f, 1f)).normalized;
+            // Como una persona: palanca a media velocidad y frenando antes de una curva o punta.
+            float bend = Vector3.Angle(t, task.Seam.TangentAt(Mathf.Min(task.Seam.Count - 1, k + 4)));
+            command.AnalogMagnitude = bend > 10f ? 0.2f : 0.5f;
             teleop.ApplyMotion(command, true, Time.deltaTime);
             if (Time.unscaledTime >= logAt)
             {
@@ -868,6 +881,7 @@ public static class FrankaVRProjectChecks
         teleop.ReferenceRelative = relative;
         Require(reached >= task.Seam.Count - 2, "P1: el recorrido libre no llego al final (indice " + reached + "/" + task.Seam.Count + ")");
         float taughtQuality = recorder.QualityPercent;
+        teleop.FreeWeldAssist = assist;
 
         teleop.enabled = true;
         Require(course.ExecuteProgram(), "P1: no se pudo ejecutar: " + course.ProgramMessage);
@@ -907,6 +921,11 @@ public static class FrankaVRProjectChecks
             " calidad_ensenada=" + taughtQuality.ToString("0") + "% colisiones=" + recorder.CollisionSamples +
             " nota=" + task.FinalScore.ToString("0") + execInfo + "\r\nceldas=" + CellMap(task.Seam));
         Capture("20_" + id + "_ejecutado");
+        if (offsetM > 0f)
+        {
+            Require(task.FinalScore < 75f, id + " desviado " + (offsetM * 1000f).ToString("0") + " mm: la nota no baja (" + task.FinalScore.ToString("0") + ")");
+            yield break;
+        }
         Require(goodPct >= 80f && taughtQuality >= 80f, id + " libre: cordon " + goodPct.ToString("0") + "% correcto, trayectoria " +
             taughtQuality.ToString("0") + "% verde (ver P1_libre_diagnostico.csv)");
     }
