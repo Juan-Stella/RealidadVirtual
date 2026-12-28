@@ -126,8 +126,6 @@ Los controles se contrastaron con los scripts actuales. Si el proyecto cambia de
 
 El menú **FrankaVR → Verificacion** incluye **Control de punta**, **Cordon completo N1**, **Integracion N1-N5** y **Capturas del entorno**. Son verificaciones del proyecto, no pasos obligatorios para instalarlo. Guardá tu trabajo antes de ejecutarlas y mantené Unity en primer plano: las pruebas automáticas dependen de los tiempos del editor.
 
-El informe [CONTROL_Y_PORTAELECTRODO_20261117.md](CONTROL_Y_PORTAELECTRODO_20261117.md) registra verificaciones anteriores aprobadas en Editor. Eso no prueba automáticamente tu instalación. Al redactar esta guía no se volvió a ejecutar Unity ni se generó un build nuevo.
-
 ## 6. Android y Cardboard — opcional
 
 Hacé estos pasos después de conseguir que funcione en PC, y solo si vas a compilar para un teléfono.
@@ -205,7 +203,7 @@ Reglas prácticas:
 - No resolver conflictos en escenas eligiendo todo de un lado sin revisar con el compañero.
 - No subir `Library`, `Temp`, `Logs`, builds o backups. El `.gitignore` ya los contempla.
 - No agregar ZIP de parches encima del proyecto ni duplicar scripts/HUDs.
-- Mantener teclado funcional. Leer `AGENTS.md` antes de tocar controles, IK, soldadura o referencias.
+- Mantener teclado funcional.
 
 ### Aviso por corrección del historial del 17/11/2026
 
@@ -221,4 +219,4 @@ El repositorio incluye código, escena, assets, configuración, dependencias dec
 
 El trabajo reciente incluye corrección del porta-electrodo, mejoras de control sobre la costura, protección del codo, HUD y entorno industrial. Los siguientes pasos documentados son validar nuevos builds Windows/Android, completar pruebas manuales de N2–N5 y examen, y probar Cardboard/BLE con hardware.
 
-Orden recomendado de lectura: [README.md](README.md), [CONTROL_Y_PORTAELECTRODO_20261117.md](CONTROL_Y_PORTAELECTRODO_20261117.md), [AGENTS.md](AGENTS.md) y [CONTEXTO_FRANKAVR_CODEX.md](CONTEXTO_FRANKAVR_CODEX.md). Los informes anteriores explican antecedentes; el proyecto actual en disco es la fuente de verdad.
+Orden recomendado de lectura: [README.md](README.md), [GUIA_MIG_ENSENAR_EJECUTAR_20261117.md](GUIA_MIG_ENSENAR_EJECUTAR_20261117.md) y [GUIA_MANDO_CELULAR.md](GUIA_MANDO_CELULAR.md).
