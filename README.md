@@ -1,55 +1,41 @@
-# FrankaVR / RealidadVirtual
+# FrankaVR
 
-Simulador didáctico de soldadura SMAW con robot Franka Panda, desarrollado en Unity. Incluye teclado/ratón para PC, curso N1–N5, práctica/examen, medición de arco, electrodo consumible, resultados y preparación para Android/Cardboard y mando ESP32.
+Simulador de soldadura con un brazo robótico Franka Panda, hecho en Unity. Trabajo final grupal de la materia Realidad Virtual, Ingeniería Mecatrónica, Universidad Nacional de Cuyo (2026).
 
-## Abrir el proyecto
+## Qué hace
 
-Para instalar desde cero, probar en PC, preparar Android y colaborar con Git: **[Guía de instalación y trabajo en equipo](GUIA_INSTALACION_Y_COLABORACION.md)**.
+1. **Enseñar:** el operario mueve el robot a lo largo de la junta y el sistema graba la trayectoria.
+2. **Ejecutar:** el robot repite esa trayectoria con el arco encendido.
+3. **Evaluar:** se muestran una nota, la cobertura de la junta y los errores. Los datos se guardan en JSON y CSV.
 
-Para controlar el robot desde un segundo celular (navegador, sin hardware): **[Guía del mando celular](GUIA_MANDO_CELULAR.md)**.
+La trayectoria grabada sirve para practicar. También podría usarse más adelante como datos para que el robot aprenda la tarea.
 
-1. Clonar este repositorio.
-2. Agregar su carpeta raíz a Unity Hub con Unity **6000.5.10f1**.
-3. Esperar la importación y resolución de paquetes; Cardboard y URDF Importer requieren acceso a sus repositorios Git.
-4. Abrir `Assets/Main.unity` y entrar en Play.
+## Ejercicios
 
-## Estado actual
+| Código | Pieza |
+| --- | --- |
+| M1, M2 y M3 | Soldaduras de filete MIG/MAG en una ménsula con cartelas |
+| P1 | Puerta de auto |
+| E1 | Estrella UNCUYO, práctica sobre chapa plana |
 
-El commit `7b6a0c4` incorpora el trabajo más reciente de Claude: porta-electrodo orientado hacia la pieza, control sobre la costura, protección del codo, HUD con información de proceso y escenografía industrial `FactoryLineScenery`.
+## Cómo se controla
 
-Consultar primero **[CONTROL_Y_PORTAELECTRODO_20261117.md](CONTROL_Y_PORTAELECTRODO_20261117.md)**. Ese informe registra pruebas de Editor aprobadas y un cordón N1 con 58/60 puntos correctos. Los builds Windows/Android nuevos y las sesiones manuales completas N2–N5 siguen pendientes según ese informe. La limpieza del repositorio no ejecutó nuevas pruebas de Unity ni modificó el proyecto activo.
+- Teclado y ratón en la PC.
+- Un segundo celular como mando, desde el navegador ([guía](GUIA_MANDO_CELULAR.md)).
+- Joystick DualShock 4.
+- Mando propio con ESP32 ([firmware y guía](Hardware/)).
 
-`TRASPASO_FRANKAVR_OTRA_IA_20261117.md` y los informes de octubre conservan antecedentes, pero preceden a esas correcciones: no usar sus controles o problemas pendientes como diagnóstico definitivo del código actual.
+La visualización en realidad virtual está pensada para Android con Google Cardboard.
 
-## Contenido del repositorio
+## Cómo probarlo
 
-- `Assets/`: escenas, scripts, modelos, materiales y sus `.meta`.
-- `Packages/` y `ProjectSettings/`: dependencias y configuración.
-- `Verificacion/`: reportes y diagnósticos; leer el informe correspondiente para distinguir pruebas antiguas y recientes.
-- Documentación y scripts `Verificar_control.bat` / `Verificar_entorno.bat`.
+1. Instalar Git y Unity **6000.5.10f1**.
+2. Clonar el repositorio y abrir la carpeta desde Unity Hub.
+3. Esperar a que se descarguen los paquetes.
+4. Abrir `Assets/Main.unity` y darle a Play.
 
-`Library`, `Temp`, `Logs`, builds, resultados de prueba, `_Backups` y `_ArchivoLocal` son locales y se excluyen de nuevas incorporaciones a Git. Unity reconstruye sus cachés al importar.
+La [guía de instalación](GUIA_INSTALACION_Y_COLABORACION.md) tiene el paso a paso, incluida la preparación para Android.
 
-## Backup local y limpieza
+## Tecnologías
 
-Por pedido del usuario, se eliminaron del disco los backups anteriores y los paquetes históricos V4/V5/V6 que se habían apartado en `_ArchivoLocal`. Se conserva un único backup completo del proyecto activo en `_Backups/Estado_actual_20261117/`, con Assets, Packages, ProjectSettings y documentación. Está ignorado por Git y no se obtiene al clonar. Los commits anteriores conservan el material que ya estaba versionado.
-
-El 17/11/2026 se corrigió la identidad de seis commits que usaban `tu@email.com` y GitHub atribuía a `marjosavi481`. Se conservaron contenido, mensajes, fechas y coautorías, con una copia recuperable del historial anterior en el backup local. Los identificadores cambiaron: si ya habías clonado, consultá el aviso de la guía antes de actualizar. Se comprobó con acceso administrador que esa cuenta no era colaboradora del repositorio.
-
-La limpieza preserva byte por byte `Assets`, `Packages` y `ProjectSettings`; los 338 archivos de esas carpetas se verificaron contra el backup y su manifiesto `Integridad_SHA256.csv`. Se retiró del seguimiento `FrankaVR.slnx`, generado por Unity, manteniendo su copia local. Las rutas a backups anteriores que aparecen en documentos históricos ya no existen localmente.
-
-## Reglas de mantenimiento
-
-Leer `AGENTS.md`. Preservar GUID y `.meta`, entrada híbrida y teclado. Mantener `PandaIK.endEffector` en `Soldador` y deposición en `ArcOriginPosition`. No reactivar el límite vertical global ni instalar paquetes históricos encima del proyecto actual.
-
-Después de validar cambios:
-
-```powershell
-git status
-git add Assets Packages ProjectSettings
-# Agregar también los documentos concretos que se hayan modificado.
-git commit -m "Descripción del cambio"
-git push
-```
-
-Destino configurado: `https://github.com/Juan-Stella/RealidadVirtual.git`.
+Unity 6, C#, Google Cardboard XR Plugin, URDF Importer y ESP32.
