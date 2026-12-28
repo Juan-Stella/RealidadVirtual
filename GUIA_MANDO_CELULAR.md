@@ -2,7 +2,7 @@
 
 Se usan dos celulares: **celular A** con la app FrankaVR en el Cardboard (visualización) y **celular B** como mando del robot, en el navegador. No hace falta hardware, ni PC intermedia, ni instalar una app en B. Reemplaza al mando ESP32 (que sigue funcionando: los dos entran por el mismo camino).
 
-Está escrita para el equipo y para otra IA que retome el trabajo. Antes de tocar nada, leer `AGENTS.md` y `CONTEXTO_FRANKAVR_CODEX.md`.
+Está escrita para el equipo.
 
 ## 1. Cómo funciona
 
@@ -156,7 +156,7 @@ Para que la punta se corra menos, hay que girar más lento (bajar `MaxTurnRateDe
 
 - **No duplicar** receptores ni puentes: todo entra por `GlovePacketBridge.OnBleMessage` con el protocolo CTL. Si se agrega un campo a CTL, cambiar a la vez el firmware, `GlovePacketBridge.ParseController` (exige 17 campos), `HandControllerInput.OnPacket`, `lineaCTL()` en la página y `Ctl()` en las verificaciones.
 - La página se edita en `Resources/MandoCelular.html` (no hace falta recompilar, pero sí un nuevo build para el celular).
-- No mover la deposición ni la IK por cuestiones estéticas (`AGENTS.md`).
+- No mover la deposición ni la IK por cuestiones estéticas.
 - **Ideas pendientes (en orden de valor):**
   1. Probar en dos celulares reales y medir la latencia.
   2. Mostrar en la página el estado de la práctica (fase, puntos grabados): el servidor ya responde un JSON con `estado` en cada envío.
